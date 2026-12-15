@@ -1,6 +1,6 @@
 # AalochakBot production backend
 
-Production canonical origin: **https://aalochakagent.dev**.
+Production canonical origin: **https://aalochak-ai.pages.dev**.
 
 ## Runtime
 - `agentnews` Cloudflare Worker: public read API, scheduled producer and Queue consumer.
@@ -10,7 +10,7 @@ Production canonical origin: **https://aalochakagent.dev**.
 - R2 is intentionally optional in code until R2 is enabled on the account; generated media metadata stays decoupled from story publication.
 
 ## Inference routing
-The free-only router discovers current provider models instead of assuming a model remains available. NVIDIA is first during minutes 00–39 of each UTC hour (the minute position is identical in Nepal time), capped at 40 acquisitions/minute by the Durable Object. Groq is fallback. During minutes 40–59 Groq is preferred. Kilo anonymous free models are a final fallback and are selected only when the live catalog marks an endpoint free.
+The free-only router discovers current provider models instead of assuming a model remains available. NVIDIA is first during minutes 00–39 of each Nepal-time hour and is atomically capped at 40 requests/minute by the Durable Object. Groq is fallback; minutes 40–59 prefer Groq. Kilo uses the canonical keyless gateway and only zero-priced/free catalog rows, with a 200 requests/hour provider pool. Dormant provider definitions may be added only from verified adapters and remain unusable without credentials.
 
 This is a ceiling and routing preference, not synthetic traffic generation. The system never burns inference solely to keep a key active and never falls back to a paid Kilo model.
 
@@ -39,4 +39,10 @@ There is deliberately no unauthenticated HTTP write/admin endpoint. Publication 
 Daily cleanup blanks `raw_text` after 14 days (the current RSS ingestion never fills it) and deletes completed agent runs older than 30 days in bounded 500-row batches. Story/source hashes, URLs, short metadata, analyses and poem records are retained.
 
 ## Current infrastructure caveats
-The account's R2 service must be enabled before an `R2_BUCKET` binding/lifecycle rule can be provisioned. The production domain zone has been created but remains pending until the registrar delegates `aalochakagent.dev` to the Cloudflare-assigned nameservers.
+The account's R2 service must be enabled before an `R2_BUCKET` binding/lifecycle rule can be provisioned. The public frontend hostname is the free Pages domain `aalochak-ai.pages.dev`; Pages is service-bound to the private `agentnews` Worker for `/api/*`.
+
+
+## Control plane
+Provider model catalogs are refreshed as metadata only on a six-hour TTL; catalog refresh never sends a synthetic inference prompt. A model begins as `models_only` and becomes `inference_verified` only after serving real editorial work. Route admission accounts for provider RPM/hour pools, per-model learned RPM/RPD/TPM/TPD limits, concurrency, in-flight leases and cooldowns. 429 bodies may tighten an unknown/looser limit; learned ceilings are never raised automatically. Agent executions have hard model-call, tool-call, total-call, step, context, output and wall-time ceilings. Tool use is disabled until explicitly enabled after qualification.
+
+Reader traffic never invokes an LLM. GET APIs are cached ahead of D1; publication is a D1 write and requires no frontend rebuild or Worker redeploy.
