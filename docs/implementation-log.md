@@ -14,3 +14,8 @@ Source changes and GitHub writes are distinct from execution evidence. A complet
 
 ## Remaining spec gaps
 The current implementation is a broad frontend candidate, not a certified finished product. Outstanding review includes genuine visual browser inspection, localization review by a native editor, per-component state coverage, richer independent fictional claim evidence and score methodology, live-floor diversity, camera/audio/browser edge cases, OG social card generation, expanded search/entity and regional/party filters, stronger focus/tooltip/toast primitives, installability and cache tests, and a strict production security/dependency review. Real service connections were intentionally excluded by the frontend-only scope.
+
+## Repository verification
+- Initial comparison: 76 changed files in 10 implementation commits. A static import-reference scan read 65 source/configuration files, checked 213 references and found no missing local paths or undeclared external packages. This is not TypeScript compilation or runtime testing.
+- Confirmed 42 story rows, 14 satire rows and 15 cartoon rows from the committed files.
+- CI run 49498177383 failed during checkout (remote commit ref could not be fetched). No dependency installation, compile, lint, unit, or browser tests executed; audit also failed because no lockfile was available. Updated the checkout to resolve the event ref and verify the actual revision before any build, and gated audit on a lockfile. The new workflow result remains unverified.
