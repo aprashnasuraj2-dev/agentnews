@@ -1,0 +1,194 @@
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS sources (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'rss',
+  feed_url TEXT NOT NULL UNIQUE,
+  homepage_url TEXT NOT NULL,
+  language TEXT NOT NULL DEFAULT 'en',
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+  trust_level INTEGER NOT NULL DEFAULT 70 CHECK(trust_level BETWEEN 0 AND 100),
+  fetch_interval_min INTEGER NOT NULL DEFAULT 10,
+  etag TEXT,
+  last_modified TEXT,
+  last_fetched_at INTEGER,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS raw_articles (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  url TEXT NOT NULL UNIQUE,
+  canonical_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  author TEXT,
+  published_at INTEGER,
+  fetched_at INTEGER NOT NULL,
+  snippet TEXT,
+  raw_text TEXT,
+  content_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','queued','analyzed','ignored','error')),
+  cluster_key TEXT
+);
+
+CREATE TABLE IF NOT EXISTS headline_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  article_id TEXT NOT NULL REFERENCES raw_articles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  seen_at INTEGER NOT NULL,
+  UNIQUE(article_id,title)
+);
+
+CREATE TABLE IF NOT EXISTS stories (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  headline_ne TEXT NOT NULL,
+  summary_ne TEXT NOT NULL,
+  analysis_ne TEXT NOT NULL,
+  missing_ne TEXT NOT NULL,
+  impact_ne TEXT NOT NULL,
+  category TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','review','published','corrected','rejected')),
+  confidence INTEGER NOT NULL CHECK(confidence BETWEEN 0 AND 100),
+  framing_score INTEGER NOT NULL CHECK(framing_score BETWEEN 0 AND 100),
+  source_count INTEGER NOT NULL DEFAULT 1,
+  published_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  agent_version TEXT NOT NULL,
+  provider TEXT,
+  model TEXT,
+  is_demo INTEGER NOT NULL DEFAULT 0 CHECK(is_demo IN (0,1))
+);
+
+CREATE TABLE IF NOT EXISTS story_sources (
+  story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  article_id TEXT NOT NULL REFERENCES raw_articles(id) ON DELETE CASCADE,
+  outlet_name TEXT NOT NULL,
+  original_headline TEXT NOT NULL,
+  url TEXT NOT NULL,
+  published_at INTEGER,
+  content_hash TEXT NOT NULL,
+  PRIMARY KEY(story_id,article_id)
+);
+
+CREATE TABLE IF NOT EXISTS story_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  provider TEXT,
+  model TEXT,
+  UNIQUE(story_id,version)
+);
+
+CREATE TABLE IF NOT EXISTS claims (
+  id TEXT PRIMARY KEY,
+  story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  text_ne TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('supported','uncertain','disputed','opinion')),
+  explanation_ne TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  confidence INTEGER NOT NULL CHECK(confidence BETWEEN 0 AND 100)
+);
+
+CREATE TABLE IF NOT EXISTS poems (
+  id TEXT PRIMARY KEY,
+  published_date TEXT NOT NULL UNIQUE,
+  title_ne TEXT NOT NULL,
+  lines_json TEXT NOT NULL,
+  theme TEXT NOT NULL,
+  mood TEXT NOT NULL,
+  inspiration_ne TEXT NOT NULL,
+  poet_note_ne TEXT NOT NULL,
+  inspired_story_ids_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published','rejected')),
+  created_at INTEGER NOT NULL,
+  agent_version TEXT NOT NULL,
+  provider TEXT,
+  model TEXT,
+  is_demo INTEGER NOT NULL DEFAULT 0 CHECK(is_demo IN (0,1))
+);
+
+CREATE TABLE IF NOT EXISTS creative_items (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('satire','fun','cartoon_concept')),
+  story_id TEXT REFERENCES stories(id) ON DELETE SET NULL,
+  title_ne TEXT NOT NULL,
+  body_ne TEXT NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'published',
+  published_at INTEGER NOT NULL,
+  provider TEXT,
+  model TEXT,
+  agent_version TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS corrections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  before_json TEXT,
+  after_json TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  job_type TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('queued','running','succeeded','failed','skipped')),
+  source TEXT NOT NULL,
+  started_at INTEGER,
+  finished_at INTEGER,
+  error TEXT,
+  provider TEXT,
+  model TEXT,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS agent_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  agent TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  message_ne TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  UNIQUE(run_id,seq)
+);
+
+CREATE TABLE IF NOT EXISTS provider_usage (
+  provider TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  last_status INTEGER,
+  last_latency_ms INTEGER,
+  PRIMARY KEY(provider,window_start)
+);
+
+CREATE TABLE IF NOT EXISTS publication_locks (
+  key TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_raw_status_fetched ON raw_articles(status,fetched_at DESC);
+CREATE INDEX IF NOT EXISTS idx_raw_source_published ON raw_articles(source_id,published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_stories_status_published ON stories(status,published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_stories_category_published ON stories(category,published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_story_sources_article ON story_sources(article_id);
+CREATE INDEX IF NOT EXISTS idx_claims_story ON claims(story_id);
+CREATE INDEX IF NOT EXISTS idx_poems_date ON poems(published_date DESC);
+CREATE INDEX IF NOT EXISTS idx_events_run_seq ON agent_events(run_id,seq);
+CREATE INDEX IF NOT EXISTS idx_runs_started ON agent_runs(started_at DESC);
+
+INSERT OR IGNORE INTO sources
+(id,name,kind,feed_url,homepage_url,language,enabled,trust_level,fetch_interval_min)
+VALUES
+('kathmandu-post','The Kathmandu Post','rss','https://kathmandupost.com/rss','https://kathmandupost.com','en',1,85,10);

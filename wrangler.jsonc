@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agentnews",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "observability": {"enabled": true},
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "aalochak-content",
+    "database_id": "62a92773-0ec9-486d-a096-33abd7aa34bf"
+  }],
+  "queues": {
+    "producers": [{"binding": "JOBS", "queue": "aalochak-jobs"}],
+    "consumers": [{"queue": "aalochak-jobs", "max_batch_size": 4, "max_batch_timeout": 5, "max_retries": 4, "dead_letter_queue": "aalochak-deadletter", "max_concurrency": 4}]
+  },
+  "durable_objects": {"bindings": [{"name": "RATE_GOVERNOR", "class_name": "RateGovernor"}]},
+  "exports": {"RateGovernor": {"type": "durable-object", "storage": "sqlite"}},
+  "triggers": {"crons": ["* * * * *"]},
+  "vars": {
+    "PUBLIC_ORIGIN": "https://aalochakagent.dev",
+    "NVIDIA_RPM_CAP": "40",
+    "NVIDIA_ACTIVE_MINUTES": "40"
+  }
+}
