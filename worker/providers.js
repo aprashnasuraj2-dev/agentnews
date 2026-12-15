@@ -26,11 +26,13 @@ function pickModel(provider,ids){
 async function acquire(env,provider){
   if(!env.RATE_GOVERNOR)return true;
   const id=env.RATE_GOVERNOR.idFromName('global'),stub=env.RATE_GOVERNOR.get(id);
-  const limit=provider==='nvidia'?Math.max(1,Math.min(40,Number(env.NVIDIA_RPM_CAP)||40)):PROVIDERS[provider].limit;\n  const res=await stub.fetch('https://rate.local/acquire',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider,limit,windowMs:60_000})});
+  const limit=provider==='nvidia'?Math.max(1,Math.min(40,Number(env.NVIDIA_RPM_CAP)||40)):PROVIDERS[provider].limit;
+  const res=await stub.fetch('https://rate.local/acquire',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider,limit,windowMs:60_000})});
   return res.ok;
 }
-function order(){
-  const active=minuteOfHour()<40;
+function order(env){
+  const activeMinutes=Math.max(1,Math.min(60,Number(env.NVIDIA_ACTIVE_MINUTES)||40));
+  const active=minuteOfHour()<activeMinutes;
   return active?['nvidia','groq','kilo']:['groq','kilo','nvidia'];
 }
 function extractContent(body){
