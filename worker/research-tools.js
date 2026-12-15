@@ -76,9 +76,9 @@ export async function searchDiscovery(env,query,{maxResults=5,sourceLanguage='en
 }
 export async function buildResearchBundle(env,article,source){
   const [related,history,sources]=await Promise.all([
-    env.DB.prepare("SELECT r.id,r.source_id,r.title,r.snippet,r.url,r.author,r.published_at,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 6").bind(article.cluster_key).all(),
+    env.DB.prepare("SELECT r.id,r.source_id,r.title,r.snippet,r.url,r.author,r.published_at,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 ORDER BY r.published_at DESC LIMIT 6").bind(article.cluster_key,source.language).all(),
     env.DB.prepare("SELECT title,seen_at FROM headline_history WHERE article_id=?1 ORDER BY seen_at DESC LIMIT 6").bind(article.id).all(),
-    env.DB.prepare("SELECT DISTINCT s.id,s.name,s.homepage_url,s.language,s.trust_level,s.last_fetched_at FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY s.trust_level DESC LIMIT 6").bind(article.cluster_key).all()
+    env.DB.prepare("SELECT DISTINCT s.id,s.name,s.homepage_url,s.language,s.trust_level,s.last_fetched_at FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 ORDER BY s.trust_level DESC LIMIT 6").bind(article.cluster_key,source.language).all()
   ]);
   const language=source?.language==='ne'?'ne':'en',web=env.RESEARCH_ENRICHMENT_ENABLED==='true'?await searchDiscovery(env,article.title,{maxResults:5,sourceLanguage:language}):null;
   return {source_language:language,related_coverage:related.results,headline_history:history.results,source_context:sources.results,web_discovery:web};
