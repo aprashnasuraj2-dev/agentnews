@@ -1,0 +1,31 @@
+.home { padding-block: clamp(1rem, 4vw, 2.8rem) 1rem; }
+.edition { border-bottom: 1px solid var(--line); padding-bottom: 1.1rem; margin-bottom: clamp(1rem, 3vw, 2rem); }
+.edition h1 { margin: .12rem 0 .32rem; font-size: clamp(1.9rem, 5vw, 3.4rem); line-height: 1.25; }
+.edition > p:last-child { margin: 0; color: var(--muted); }
+.kicker { margin: 0; color: var(--brand); font-size: .77rem; font-weight: 700; }
+.frontGrid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: clamp(1.2rem, 4vw, 3rem); }
+.lead { min-width: 0; max-width: 52rem; }
+.lead :global(.artwork) { aspect-ratio: 16 / 8; margin-bottom: .85rem; border-radius: 6px; }
+.lead :global(.artwork img) { width: 100%; height: 100% !important; object-fit: cover; }
+.lead :global(.story-card.hero h2) { font-size: clamp(1.55rem, 3.1vw, 2.55rem); margin: 0 0 .55rem; }
+.latest { min-width: 0; padding-inline-start: clamp(1rem, 3vw, 2rem); border-inline-start: 1px solid var(--line); }
+.latest h2, .section > h2 { font-size: clamp(1.25rem, 2.4vw, 1.75rem); }
+.headlines, .topics, .desks { list-style: none; margin: 0; padding: 0; }
+.headlines li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .65rem; border-top: 1px solid var(--line); padding: .75rem 0; }
+.headlines h3 { font-size: clamp(.98rem, 1.6vw, 1.17rem); margin: .12rem 0 0; }
+.sequence { font-size: .86rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.section { margin-top: clamp(1.75rem, 5vw, 3.25rem); padding-top: 1rem; border-top: 1px solid var(--line); }
+.more { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 1.5rem; }
+.topics { display: flex; flex-wrap: wrap; gap: .45rem; }
+.topics a { min-height: 44px; display: inline-flex; align-items: center; border: 1px solid var(--line); padding: .35rem .65rem; border-radius: 4px; font-size: .87rem; }
+.room { max-width: 54rem; }
+.roomLink { min-height: 44px; display: inline-flex; align-items: center; gap: .4rem; color: var(--brand); font-weight: 700; }
+.poem { max-width: 54rem; }
+.desks { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .5rem 1rem; }
+.desks a { display: flex; min-height: 68px; flex-direction: column; padding: .65rem 0; border-top: 1px solid var(--line); }
+.desks a span { color: var(--muted); font-size: .86rem; }
+@media (max-width: 850px) { .more,.desks { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 690px) {
+  .frontGrid,.more { grid-template-columns: minmax(0,1fr); }
+  .latest { padding-inline-start: 0; border-inline-start: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
+}
