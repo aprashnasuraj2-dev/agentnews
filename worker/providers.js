@@ -16,8 +16,24 @@ function assistantMessage(body){
   if(typeof content==='string')content=content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i,'');
   return {role:'assistant',content,tool_calls:tool_calls.length?tool_calls:undefined};
 }
+function escapeJsonStringControls(raw){
+ let out='',inside=false,escaped=false;
+ for(const ch of raw){
+  if(inside){
+   if(escaped){out+=ch;escaped=false;continue}
+   if(ch==='\\\\'){out+=ch;escaped=true;continue}
+   if(ch==='"'){out+=ch;inside=false;continue}
+   if(ch==='\n'){out+='\\\\n';continue}
+   if(ch==='\r'){out+='\\\\r';continue}
+   if(ch==='\t'){out+='\\\\t';continue}
+   out+=ch;continue;
+  }
+  out+=ch;if(ch==='"')inside=true;
+ }
+ return out;
+}
 export function parseJsonObject(raw){
-  const clean=String(raw).replace(/^\s*\x60\x60\x60(?:json)?/i,'').replace(/\x60\x60\x60\s*$/,'').trim(),a=clean.indexOf('{'),b=clean.lastIndexOf('}');if(a<0||b<=a)throw new Error('model output is not JSON');return JSON.parse(clean.slice(a,b+1));
+  const clean=String(raw).replace(/^\s*\x60\x60\x60(?:json)?/i,'').replace(/\x60\x60\x60\s*$/,'').trim(),a=clean.indexOf('{'),b=clean.lastIndexOf('}');if(a<0||b<=a)throw new Error('model output is not JSON');const slice=clean.slice(a,b+1);try{return JSON.parse(slice)}catch(first){try{return JSON.parse(escapeJsonStringControls(slice))}catch{throw first}}
 }
 export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,purpose='editorial',signal,validate,jsonSchema}={}){
  const requiresTools=Array.isArray(tools)&&tools.length>0,history=env.__work?(await env.DB.prepare('SELECT provider,model,purpose FROM newsroom_inference_attempts WHERE work_id=?1 ORDER BY started_at').bind(env.__work.id).all()).results:[],trace=env.__trace||[];
