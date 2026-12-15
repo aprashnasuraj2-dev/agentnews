@@ -52,7 +52,7 @@ export async function markDispatch(env,route,purpose,estimatedTokens,attemptId){
  const w=env.__work;if(!w)return;
  const results=await env.DB.batch([
  env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3 AND expires_at>?3 AND (SELECT COUNT(*) FROM newsroom_inference_attempts WHERE work_id=?1)<3").bind(w.id,w.token,now()),
- env.DB.prepare("INSERT INTO newsroom_inference_attempts(id,work_id,provider,model,purpose,started_at,estimated_tokens) SELECT ?3,id,?4,?5,?6,?7,?8 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='dispatched' AND changes()=1").bind(w.id,w.token,attemptId,route.platform,route.model_id,purpose,now(),estimatedTokens)
+ env.DB.prepare("INSERT INTO newsroom_inference_attempts(id,work_id,provider,model,purpose,started_at,estimated_tokens) SELECT ?3,id,?4,?5,?6,?7,?8 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='dispatched' AND NOT EXISTS(SELECT 1 FROM newsroom_inference_attempts WHERE work_id=?1 AND status='sent')").bind(w.id,w.token,attemptId,route.platform,route.model_id,purpose,now(),estimatedTokens)
  ]);
  if(!results[0].meta?.changes||!results[1].meta?.changes)throw deferred('work_lease_or_dispatch_limit',3600);
 }

@@ -69,7 +69,7 @@ export async function refreshProviderCatalog(env,platform,{force=false}={}){
   catch(e){await setCatalogState(env,platform,false,'catalog transport: '+asText(e?.message||e));return {platform,error:'transport'};}
   if(!res.ok){await setCatalogState(env,platform,false,'catalog http '+res.status);return {platform,error:'http '+res.status};}
   let body;try{body=await res.json()}catch{await setCatalogState(env,platform,false,'catalog json');return {platform,error:'json'};}
-  const rows=catalogRows(body).map(r=>platform==='google'?{...r,id:googleModelId(r.id||r.name)}:r).filter(r=>MODEL_ID.test(String(r?.id||''))&&chatLike(String(r.id))).slice(0,100);
+  const rows=catalogRows(body).map(r=>platform==='google'?{...r,id:googleModelId(r.id||r.name)}:r).filter(r=>MODEL_ID.test(String(r?.id||''))&&chatLike(String(r.id))).sort((a,b)=>Number(freeRecord(platform,b))-Number(freeRecord(platform,a))).slice(0,100);
   const discovered=nowMs();
   if(!rows.length){await setCatalogState(env,platform,false,'empty or unsupported catalog');return {platform,error:'empty catalog; previous models retained'};}
   const statements=[];
