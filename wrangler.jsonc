@@ -57,7 +57,7 @@
   "vars": {
     "PUBLIC_ORIGIN": "https://nepaliaiagent.pages.dev",
     "NVIDIA_RPM_CAP": "40",
-    "NVIDIA_ACTIVE_MINUTES": "40",
+    "NVIDIA_ACTIVE_MINUTES": "60",
     "CATALOG_TTL_SECONDS": "21600",
     "MAX_ROUTE_ATTEMPTS": "3",
     "NEWS_PENDING_LIMIT": "6",
