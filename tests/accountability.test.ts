@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-expect-error Worker JS modules are intentionally untyped.
-import {kathmanduDay,followupDebt,accuracy,validateAccountability,validateResolution} from '../worker/accountability.js';
+import {kathmanduDay,followupDebt,accuracy,validateAccountability,validateResolution,predictionContract} from '../worker/accountability.js';
 test('Kathmandu day changes at 18:15 UTC',()=>{assert.equal(kathmanduDay(Date.parse('2026-12-15T18:14:59Z')),'2026-12-15');assert.equal(kathmanduDay(Date.parse('2026-12-15T18:15:00Z')),'2026-12-16')});
 test('follow-up debt bounded and accuracy excludes unknown',()=>{assert.equal(followupDebt(14),0);assert.equal(followupDebt(47),99);assert.equal(followupDebt(100),100);assert.equal(accuracy(0,0),null);assert.equal(accuracy(2,1),66.7)});
 const forecast={forecast_ne:'यस अधिवेशनमा विधेयक पारित हुनेछ।',resolution_rule_ne:'आधिकारिक संसदीय अभिलेखबाट निर्णय गरिनेछ।',reasoning_ne:'प्रकाशित स्रोतअनुसार यो अनुमान गरिएको हो।',probability:60,deadline:'2027-01-01',evidence_ids:['a']};
@@ -26,3 +26,5 @@ test('outcome review requires exact excerpts from two independent sources',()=>{
  assert.equal(validateResolution(proposal,{sources:[sources[0],{...sources[1],author:'Reuters'}]}),null);
  assert.equal(validateResolution(null,review),null);
 });
+
+test('prediction contract uses actual future dates and exact source IDs; validation names failed fields',()=>{const c=predictionContract('2026-12-15',['a','b']);assert.equal(c.deadlines[0],'2026-12-22');assert.equal(c.deadlines.at(-1),'2027-03-15');assert.deepEqual(c.schema.properties.evidence_ids.items.enum,['a','b']);assert.throws(()=>validateAccountability('prediction',{...forecast,evidence_ids:['fake'],probability:0.5},'2026-12-15',['a']),/INVALID_FORECAST:evidence_ids,probability/)});

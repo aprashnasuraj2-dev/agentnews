@@ -1,10 +1,10 @@
 // Queue-only release qualification; no public endpoint, no publication, one fence per workload.
 import launch from '../public/launch-edition.json';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
-import {accountabilitySystem,validateAccountability,kathmanduDay} from './accountability.js';
+import {accountabilitySystem,validateAccountability,kathmanduDay,predictionContract} from './accountability.js';
 import {runAgent} from './tool-runtime.js';
 import {parseJsonObject} from './providers.js';
-export const RELEASE_PROBE_ID='launch-2026-12-15-v2';
+export const RELEASE_PROBE_ID='launch-2026-12-15-v3';
 export const RELEASE_PROBE_KINDS=['analysis','poem','satire','prediction','debate'];
 export async function releaseProbe(env,kind){
  const scoped={...env,MAX_ROUTE_ATTEMPTS:'2',RESEARCH_ENRICHMENT_ENABLED:'false'},day=kathmanduDay(),story=launch.items.find(x=>x.category==='economy'),sources=story.sources;
@@ -15,6 +15,7 @@ export async function releaseProbe(env,kind){
  if(kind==='poem')return createPoem(scoped,[story],day);
  if(kind==='satire')return createSatire(scoped,launch.items[0]);
  if(kind!=='prediction'&&kind!=='debate')throw new Error('invalid release probe');
- const r=await runAgent(scoped,{messages:[{role:'system',content:accountabilitySystem(kind)+' केवल JSON। परीक्षण सामग्री सार्वजनिक नगर्नुहोस्।'},{role:'user',content:JSON.stringify({day,story,sources,notice:'Public launch reference for format validation only; no publication'})}],temperature:.3,maxTokens:kind==='debate'?4200:2000,purpose:kind,validate:raw=>validateAccountability(kind,parseJsonObject(raw),day,sources.map(v=>v.article_id)),limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:24000,maxOutputChars:18000,timeoutMs:360000}});
+ const contract=kind==='prediction'?predictionContract(day,sources.map(v=>v.article_id)):null;
+ const r=await runAgent(scoped,{messages:[{role:'system',content:accountabilitySystem(kind)+(contract?'\n'+contract.instruction:'')+' केवल JSON। परीक्षण सामग्री सार्वजनिक नगर्नुहोस्।'},{role:'user',content:JSON.stringify({day,allowed_deadlines:contract?.deadlines,allowed_evidence_ids:contract?.source_ids,story,sources,notice:'Public launch reference for format validation only; no publication'})}],temperature:.3,maxTokens:kind==='debate'?4200:2000,purpose:kind,jsonSchema:contract?.schema,validate:raw=>validateAccountability(kind,parseJsonObject(raw),day,sources.map(v=>v.article_id)),limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:24000,maxOutputChars:18000,timeoutMs:360000}});
  return {...validateAccountability(kind,parseJsonObject(r.text),day,sources.map(v=>v.article_id)),_route:r.route,_receipt:r.receipt};
 }

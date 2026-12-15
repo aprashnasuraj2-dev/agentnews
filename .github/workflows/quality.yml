@@ -47,6 +47,16 @@ jobs:
         run: npm run test:e2e
       - name: Static Pages build
         run: npm run build:pages
+      - name: Archive qualified static deployment
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pages-release
+          path: |
+            out/
+            functions/
+          retention-days: 3
+          if-no-files-found: error
       - name: Dependency audit
         if: ${{ always() && hashFiles('package-lock.json') != '' }}
         run: npm audit --audit-level=high
