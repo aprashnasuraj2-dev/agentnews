@@ -9,7 +9,7 @@ export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/1.3.0';
+const AGENT_VERSION='aalochak-newsroom/1.4.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -54,6 +54,14 @@ async function event(env,runId,agent,stage,message,metadata={}){
 async function startRun(env,type,source,meta={}){const id=uid('run');await env.DB.prepare("INSERT INTO agent_runs(id,job_type,state,source,started_at,metadata_json) VALUES(?1,?2,'running',?3,?4,?5)").bind(id,type,source,nowSec(),JSON.stringify(meta)).run();return id}
 async function finishRun(env,id,state,extra={}){await env.DB.prepare("UPDATE agent_runs SET state=?2,finished_at=?3,error=?4,provider=COALESCE(?5,provider),model=COALESCE(?6,model),request_count=request_count+?7 WHERE id=?1").bind(id,state,nowSec(),extra.error||null,extra.provider||null,extra.model||null,extra.requests||0).run()}
 async function enqueue(env,body,delaySeconds=0){await env.JOBS.send(body,{delaySeconds})}
+async function recordSourceSuccess(env,sourceId){
+  const now=nowSec();await env.DB.prepare("INSERT INTO source_health(source_id,consecutive_failures,next_attempt_at,last_status,last_error,last_success_at) VALUES(?1,0,NULL,200,NULL,?2) ON CONFLICT(source_id) DO UPDATE SET consecutive_failures=0,next_attempt_at=NULL,last_status=200,last_error=NULL,last_success_at=excluded.last_success_at").bind(sourceId,now).run();
+}
+async function recordSourceFailure(env,sourceId,error){
+  const current=await env.DB.prepare("SELECT consecutive_failures FROM source_health WHERE source_id=?1").bind(sourceId).first(),count=Math.min(20,(Number(current?.consecutive_failures)||0)+1),delays=[300,900,3600,21600],delay=delays[Math.min(delays.length-1,count-1)],text=String(error?.message||error).slice(0,300),m=text.match(/returned\s+(\d{3})/i),status=m?Number(m[1]):null,now=nowSec();
+  await env.DB.prepare("INSERT INTO source_health(source_id,consecutive_failures,next_attempt_at,last_status,last_error,last_success_at) VALUES(?1,?2,?3,?4,?5,NULL) ON CONFLICT(source_id) DO UPDATE SET consecutive_failures=excluded.consecutive_failures,next_attempt_at=excluded.next_attempt_at,last_status=excluded.last_status,last_error=excluded.last_error").bind(sourceId,count,now+delay,status,text).run();
+  return {count,retryAfterSeconds:delay,status};
+}
 async function ingestSource(env,source,runId){
   if(!feedAllowed(source))throw new Error('feed origin refused for '+source.id);
   const headers={'user-agent':'AalochakBot/1.3 (+https://aalochak-ai.pages.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
@@ -79,14 +87,15 @@ async function ingestSource(env,source,runId){
     inserted++;if(match)matched++;if(independent){queued++;if(ready)await enqueue(env,{type:'analyze',articleId:id},Math.min((queued-1)*15,120))}
   }
   await env.DB.prepare('UPDATE sources SET last_fetched_at=?2,etag=?3,last_modified=?4 WHERE id=?1').bind(source.id,nowSec(),res.headers.get('etag'),res.headers.get('last-modified')).run();
+  await recordSourceSuccess(env,source.id);
   await event(env,runId,'सङ्कलक','collect','RSS metadata सङ्कलन र cross-outlet clustering पूरा भयो।',{source:source.id,items:items.length,inserted,matched,queuedForAnalysis:queued,inferenceReady:ready});
   return inserted;
 }
 async function handleIngest(env,job){
   const runId=await startRun(env,'ingest','queue',job);try{
-    const rows=job.sourceId?(await env.DB.prepare('SELECT * FROM sources WHERE id=?1 AND enabled=1').bind(job.sourceId).all()).results:(await env.DB.prepare('SELECT * FROM sources WHERE enabled=1 ORDER BY COALESCE(last_fetched_at,0) ASC LIMIT 6').all()).results;
-    let total=0;for(const source of rows){try{total+=await ingestSource(env,source,runId)}catch(e){await event(env,runId,'सङ्कलक','error','स्रोत सङ्कलन असफल भयो।',{source:source.id,error:String(e?.message||e).slice(0,300)})}}
-    await finishRun(env,runId,'succeeded');return total;
+    const now=nowSec(),rows=job.sourceId?(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.id=?1 AND s.enabled=1 AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?2)").bind(job.sourceId,now).all()).results:(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1 AND (s.last_fetched_at IS NULL OR s.last_fetched_at<=?1-(s.fetch_interval_min*60)) AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?1) ORDER BY COALESCE(s.last_fetched_at,0) ASC LIMIT 6").bind(now).all()).results;
+    let total=0,failures=0;for(const source of rows){try{total+=await ingestSource(env,source,runId)}catch(e){failures++;const health=await recordSourceFailure(env,source.id,e);await event(env,runId,'सङ्कलक','error','स्रोत सङ्कलन असफल भयो; backoff लागू गरियो।',{source:source.id,error:String(e?.message||e).slice(0,300),health})}}
+    await finishRun(env,runId,rows.length&&failures===rows.length?'failed':'succeeded',{error:rows.length&&failures===rows.length?'all selected sources failed':null});return total;
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
 async function handleAnalyze(env,job){

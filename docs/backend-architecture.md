@@ -60,3 +60,7 @@ Only HTTPS feed URLs on the source's own site/subdomain are fetched. Full-page s
 
 ## Newsroom tools
 After exact route qualification, analysis agents may use at most three local, read-only D1 tools: `related_coverage`, `headline_history`, and `source_context`. They expose bounded metadata/snippets only. They cannot browse arbitrary URLs, mutate content, access credentials, or publish. The same execution budget still caps model calls, tool calls, total calls, steps, context, output and wall time.
+
+
+## Source health
+Feed sources have a separate health record. Consecutive fetch failures back off at 5 minutes, 15 minutes, 1 hour, then 6 hours; success resets the counter. Scheduled collection respects each source's `fetch_interval_min` and the health backoff. Republica's public feed returned HTTP 403 from the Cloudflare Worker and is therefore disabled rather than hammered repeatedly. Nepal News' first-party English `/feed` endpoint is enabled as the second source.
