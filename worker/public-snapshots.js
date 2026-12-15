@@ -13,44 +13,49 @@ async function put(env,key,value,path){if(!env.PUBLIC_CACHE)return;const body=sa
 async function storyBundle(env,id){
   const story=await env.DB.prepare("SELECT * FROM stories WHERE id=?1 AND status IN ('published','corrected')").bind(id).first();if(!story)return null;
   const [sources,claims,events,receipt]=await Promise.all([
-    env.DB.prepare('SELECT outlet_name,COALESCE(headline_ne,?2) headline_ne,url,published_at,content_hash FROM story_sources WHERE story_id=?1 ORDER BY published_at DESC').bind(id,story.headline_ne).all(),
+    env.DB.prepare('SELECT article_id,outlet_name,COALESCE(headline_ne,?2) headline_ne,url,published_at,content_hash FROM story_sources WHERE story_id=?1 ORDER BY published_at DESC').bind(id,story.headline_ne).all(),
     env.DB.prepare('SELECT id,text_ne,status,explanation_ne,evidence_json,confidence FROM claims WHERE story_id=?1 ORDER BY id').bind(id).all(),
     env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id WHERE r.story_id=?1 ORDER BY e.id ASC LIMIT 120").bind(id).all(),
     env.DB.prepare("SELECT er.receipt_pin,er.previous_receipt_pin,er.created_at FROM execution_receipts er JOIN agent_runs r ON r.id=er.run_id WHERE r.story_id=?1 ORDER BY er.created_at DESC LIMIT 1").bind(id).first()
   ]);
-  return {ok:true,schema:'aalochak-public-story/v1',version:String(story.updated_at||story.published_at||now()),content_language:'ne',story:{...story,content_language:'ne',sources:sources.results,claims:claims.results.map(c=>({...c,evidence:JSON.parse(c.evidence_json||'[]'),evidence_json:undefined}))},events:eventRows(events.results),receipt:receipt||null};
+  let trace=eventRows(events.results),pin=receipt;
+  if(trace.length){await env.DB.prepare('INSERT OR IGNORE INTO publication_traces(story_id,events_json,receipt_json) VALUES(?1,?2,?3)').bind(id,JSON.stringify(trace),JSON.stringify(pin)).run()}
+  else{const saved=await env.DB.prepare('SELECT events_json,receipt_json FROM publication_traces WHERE story_id=?1').bind(id).first();if(saved){trace=JSON.parse(saved.events_json);pin=JSON.parse(saved.receipt_json)}}
+  return {ok:true,schema:'aalochak-public-story/v1',version:String(story.updated_at||story.published_at||now()),content_language:'ne',story:{...story,content_language:'ne',sources:sources.results,claims:claims.results.map(c=>({...c,evidence:JSON.parse(c.evidence_json||'[]'),evidence_json:undefined}))},events:trace,receipt:pin||null};
 }
 export async function publishStorySnapshot(env,id){
   if(!env.PUBLIC_CACHE)return null;const bundle=await storyBundle(env,id);if(!bundle)return null;
   await Promise.all([put(env,'story:'+id,bundle,'/api/public/story/'+encodeURIComponent(id)),put(env,'story:'+bundle.story.slug,bundle,'/api/public/story/'+encodeURIComponent(bundle.story.slug))]);
   await publishIndexSnapshot(env);return bundle;
 }
-export async function publishIndexSnapshot(env){
+export async function publishIndexSnapshot(env,announce=true){
   if(!env.PUBLIC_CACHE)return null;
   const rows=(await env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model FROM stories WHERE status IN ('published','corrected') AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 240").all()).results;
-  const sources=(await env.DB.prepare("SELECT ss.story_id,ss.outlet_name,COALESCE(ss.headline_ne,s.headline_ne) headline_ne,ss.url,ss.published_at,ss.content_hash FROM story_sources ss JOIN stories s ON s.id=ss.story_id WHERE s.status IN ('published','corrected') AND s.published_at IS NOT NULL ORDER BY s.published_at DESC,ss.published_at DESC LIMIT 1000").all()).results;
+  const sources=(await env.DB.prepare("SELECT ss.story_id,ss.article_id,ss.outlet_name,COALESCE(ss.headline_ne,s.headline_ne) headline_ne,ss.url,ss.published_at,ss.content_hash FROM story_sources ss JOIN stories s ON s.id=ss.story_id WHERE s.status IN ('published','corrected') AND s.published_at IS NOT NULL ORDER BY s.published_at DESC,ss.published_at DESC LIMIT 1000").all()).results;
   const by=new Map();for(const s of sources){if(!by.has(s.story_id))by.set(s.story_id,[]);if(by.get(s.story_id).length<6)by.get(s.story_id).push(s)}
   const latest=rows[0],trace=latest?(await env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id WHERE r.story_id=?1 ORDER BY e.id ASC LIMIT 120").bind(latest.id).all()).results:[];
   const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',items:rows.map(r=>({...r,sources:by.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
-  await put(env,INDEX_KEY,payload,'/api/public/index');await publishManifest(env,{index_version:version});return payload;
+  await put(env,INDEX_KEY,payload,'/api/public/index');if(announce)await publishManifest(env,{index_version:version});return payload;
 }
-export async function publishPoemSnapshots(env,id=null){
+export async function publishPoemSnapshots(env,id=null,announce=true){
   if(!env.PUBLIC_CACHE)return null;
   const rows=(await env.DB.prepare("SELECT * FROM poems WHERE status='published' ORDER BY published_date DESC").all()).results.map(p=>({...p,content_language:'ne',lines:JSON.parse(p.lines_json),inspired_story_ids:JSON.parse(p.inspired_story_ids_json),lines_json:undefined,inspired_story_ids_json:undefined}));
   const todayDate=new Date(Date.now()+20_700_000).toISOString().slice(0,10),today=rows.find(p=>p.published_date===todayDate)||null,version=String(rows[0]?.created_at||now()),index={ok:true,schema:'aalochak-public-poems/v1',version,generated_at:now(),content_language:'ne',items:rows};
   await put(env,POEMS_KEY,index,'/api/public/poems');await put(env,TODAY_POEM_KEY,{ok:Boolean(today),schema:'aalochak-public-poem-today/v1',version,content_language:'ne',poem:today},'/api/public/poem/today');
   if(id){const poem=rows.find(p=>p.id===id);if(poem)await put(env,'poem:'+id,{ok:true,schema:'aalochak-public-poem/v1',version:String(poem.created_at),content_language:'ne',poem},'/api/public/poem/'+encodeURIComponent(id))}
+  if(announce)await publishManifest(env,{poem_version:version});
   return index;
 }
-export async function publishFunSnapshot(env){
-  if(!env.PUBLIC_CACHE)return null;const items=(await env.DB.prepare("SELECT id,kind,story_id,title_ne,body_ne,metadata_json,published_at,provider,model,agent_version FROM creative_items WHERE status='published' ORDER BY published_at DESC LIMIT 100").all()).results,version=String(items[0]?.published_at||now()),payload={ok:true,schema:'aalochak-public-fun/v1',version,generated_at:now(),content_language:'ne',items};await put(env,FUN_KEY,payload,'/api/public/fun');return payload;
+export async function publishFunSnapshot(env,announce=true){
+  if(!env.PUBLIC_CACHE)return null;const items=(await env.DB.prepare("SELECT id,kind,story_id,title_ne,body_ne,metadata_json,published_at,provider,model,agent_version FROM creative_items WHERE status='published' ORDER BY published_at DESC LIMIT 100").all()).results,version=String(items[0]?.published_at||now()),payload={ok:true,schema:'aalochak-public-fun/v1',version,generated_at:now(),content_language:'ne',items};await put(env,FUN_KEY,payload,'/api/public/fun');if(announce)await publishManifest(env,{fun_version:version});return payload;
 }
 export async function publishManifest(env,extra={}){
-  if(!env.PUBLIC_CACHE)return null;let old={};try{old=JSON.parse(await env.PUBLIC_CACHE.get(MANIFEST_KEY)||'{}')}catch{}const payload={ok:true,schema:'aalochak-public-manifest/v1',version:String(now()),generated_at:now(),origin:origin(env),...old,...extra};await put(env,MANIFEST_KEY,payload,'/api/public/manifest');return payload;
+  if(!env.PUBLIC_CACHE)return null;let old={};try{old=JSON.parse(await env.PUBLIC_CACHE.get(MANIFEST_KEY)||'{}')}catch{}const payload={ok:true,schema:'aalochak-public-manifest/v1',...old,...extra,version:crypto.randomUUID(),generated_at:now(),origin:origin(env)};await put(env,MANIFEST_KEY,payload,'/api/public/manifest');return payload;
 }
 export async function rebuildPublicSnapshots(env,{full=false}={}){
   if(!env.PUBLIC_CACHE)return {enabled:false};
-  const [index,poems,fun]=await Promise.all([publishIndexSnapshot(env),publishPoemSnapshots(env),publishFunSnapshot(env)]);
+  const [index,poems,fun]=await Promise.all([publishIndexSnapshot(env,false),publishPoemSnapshots(env,null,false),publishFunSnapshot(env,false)]);
+  if(full)for(const poem of poems.items){const key='poem:'+poem.id;if(!await env.PUBLIC_CACHE.get(key))await put(env,key,{ok:true,schema:'aalochak-public-poem/v1',version:String(poem.created_at),content_language:'ne',poem})}
   let stories=0;if(full){for(const row of index?.items||[]){const b=await storyBundle(env,row.id);if(!b)continue;await Promise.all([put(env,'story:'+row.id,b,'/api/public/story/'+encodeURIComponent(row.id)),put(env,'story:'+row.slug,b,'/api/public/story/'+encodeURIComponent(row.slug))]);stories++}}
   await publishManifest(env,{index_version:index?.version||null,poem_version:poems?.version||null,fun_version:fun?.version||null,full_rebuild:full});return {enabled:true,stories,indexItems:index?.items?.length||0,poems:poems?.items?.length||0,fun:fun?.items?.length||0};
 }

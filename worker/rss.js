@@ -31,12 +31,12 @@ export function canonicalizeUrl(raw){
   const u=new URL(raw);u.hash='';for(const key of [...u.searchParams.keys()])if(/^utm_|^(fbclid|gclid|ref|source)$/i.test(key))u.searchParams.delete(key);u.searchParams.sort();return u.toString();
 }
 export function titleKey(title){
-  return title.toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>2).slice(0,12).sort().join('-');
+  return title.toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>2).slice(0,12).sort().join('-');
 }
 
 const stopwords=new Set('the a an and or but in on at to for of from by with as is are was were be been being this that these those after before over under into amid says said say new latest nepal nepali government govt minister president party court police today yesterday tomorrow its their his her who what why how when where'.split(' '));
 export function titleTokens(title){
-  return [...new Set(String(title||'').toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>2&&!stopwords.has(x)).slice(0,24))];
+  return [...new Set(String(title||'').toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>2&&!stopwords.has(x)).slice(0,24))];
 }
 export function titleSimilarity(a,b){
   const A=titleTokens(a),B=titleTokens(b);if(A.length<3||B.length<3)return 0;

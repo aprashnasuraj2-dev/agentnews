@@ -28,14 +28,14 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
       const payload={model:route.model_id,messages,temperature,max_tokens:maxTokens,stream:false,...(requiresTools?{tools,tool_choice:'auto',...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{})};
       const requestSignal=signal?AbortSignal.any([signal,AbortSignal.timeout(45_000)]):AbortSignal.timeout(45_000);
       const res=await fetch(route.base+'/chat/completions',{method:'POST',headers:headers(env,route),body:JSON.stringify(payload),signal:requestSignal});status=res.status;const latency=Date.now()-start;
-      if(!res.ok){const text=(await res.text()).slice(0,700);const f=await failRoute(env,route,lease,{status,response:res,errorText:text});await markRouteFailureUsage(env,route,status,latency);decisions.push({provider:route.platform,model:route.model_id,decision:'failed',status,reason:f.reason,learned:f.learned});continue}
+      if(!res.ok){const text=(await res.text()).slice(0,700);const f=await failRoute(env,route,lease,{status,response:res,errorText:text});await markRouteFailureUsage(env,route,status,latency);decisions.push({provider:route.platform,model:route.model_id,decision:'failed',status,reason:f.reason,learned:f.learned});break}
       const body=await res.json(),message=assistantMessage(body),usage=body?.usage||{};
       await settleRoute(env,lease,{promptTokens:usage.prompt_tokens||0,completionTokens:usage.completion_tokens||0});await markRouteSuccess(env,route,usage,status,latency);
       decisions.push({provider:route.platform,model:route.model_id,decision:'completed',status});
       return {text:message.content||'',message,provider:route.platform,model:route.model_id,usage,latencyMs:latency,purpose,decisions};
     }catch(e){
       const latency=Date.now()-start;try{const f=await failRoute(env,route,lease,{status:signal?.aborted?499:599,errorText:String(e?.message||e)});decisions.push({provider:route.platform,model:route.model_id,decision:'failed',status:signal?.aborted?499:599,reason:f.reason})}catch{}try{await markRouteFailureUsage(env,route,status,latency)}catch{}
-      if(signal?.aborted)throw e;
+      throw e;
     }
   }
   throw new Error('No eligible free inference route succeeded. '+JSON.stringify(decisions).slice(0,1800));
