@@ -22,4 +22,4 @@ export const ui = {
 };
 export function locale(value:string):Language{return value==='en'?'en':'ne'}
 export function numeral(value:string|number,ne:boolean):string{return String(value).replace(/[0-9]/g,d=>ne?'०१२३४५६७८९'[Number(d)]:d)}
-export function route(lang:Language,path=''):string{if(path.startsWith('literature/')&&!/^literature\/(today|archive|collection|read|launch-poem|kavi-\d+)$/.test(path))return '/'+lang+'/literature/read?id='+encodeURIComponent(path.slice(11));if(path.startsWith('story/')&&!/^story\/story-\d+$/.test(path)&&path!=='story/read')return '/'+lang+'/story/read?id='+encodeURIComponent(path.slice(6));return '/'+lang+(path?'/'+path.replace(/^\/+/, ''):'')}
+export function route(lang:Language,path=''):string{if(path.startsWith('literature/')&&!/^literature\/(today|archive|collection|read|launch-poem|kavi-\d+)$/.test(path))return '/'+lang+'/literature/read?id='+encodeURIComponent(path.slice(11));if(path.startsWith('story/')&&!/^story\/(story-\d+|launch-[a-z]+)$/.test(path)&&path!=='story/read')return '/'+lang+'/story/read?id='+encodeURIComponent(path.slice(6));return '/'+lang+(path?'/'+path.replace(/^\/+/, ''):'')}
