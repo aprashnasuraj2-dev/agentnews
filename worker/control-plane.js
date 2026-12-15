@@ -13,7 +13,8 @@ export const PROVIDERS=Object.freeze({
   groq:Object.freeze({base:'https://api.groq.com/openai/v1',secret:'groq',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'configured-free-tier'}),
   kilo:Object.freeze({base:'https://api.kilo.ai/api/gateway/v1',catalogUrl:'https://api.kilo.ai/api/gateway/models',secret:null,rpm:null,hourly:200,maxConcurrent:1,activeMinutes:60,freePolicy:'catalog-zero-price'}),
   cerebras:Object.freeze({base:'https://api.cerebras.ai/v1',secret:'cerebras',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'configured-free-tier'}),
-  openrouter:Object.freeze({base:'https://openrouter.ai/api/v1',secret:'openrouter',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'catalog-zero-price',extraHeaders:{'HTTP-Referer':'https://aalochak-ai.pages.dev','X-Title':'AalochakBot'}})
+  openrouter:Object.freeze({base:'https://openrouter.ai/api/v1',secret:'openrouter',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'catalog-zero-price',extraHeaders:{'HTTP-Referer':'https://aalochak-ai.pages.dev','X-Title':'AalochakBot'}}),
+  llm7:Object.freeze({base:'https://api.llm7.io/v1',secret:null,rpm:null,hourly:100,maxConcurrent:1,activeMinutes:60,freePolicy:'keyless-no-billing'})
 });
 
 function nowMs(){return Date.now()}
