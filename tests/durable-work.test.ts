@@ -10,6 +10,7 @@ test('version-independent daily work identities and Nepal midnight windows',()=>
  assert.equal(a.id,b.id);assert.equal(a.expires,t+86400);
  assert.equal(workSpec({type:'poem',date:'2026-12-16'},t).expires,t+3*86400);
  assert.equal(workSpec({type:'analyze',articleId:'a'},t).expires,t+86400);
+ const repair=workSpec({type:'analyze',articleId:'a',force:true,revision:'quality-v3'},t);assert.equal(repair.id,'analysis-repair:a:quality-v3');assert.equal(repair.priority,1);assert.equal(repair.payload.force,true);
  assert.equal(workSpec({type:'accountability',kind:'fake'},t),null);
 });
 test('quota recovery uses bounded backoff instead of tight loops',()=>{
