@@ -12,7 +12,7 @@ export function workSpec(job,t=now()){
   case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?1:2,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
   case'forgotten_check':return {id:'forgotten:'+day,priority:3,expires:dayEnd(day),payload:{type:'forgotten_check',day}};
   case'satire':return {id:'satire:'+day,priority:4,expires:dayEnd(day),payload:{type:'satire',day,...(job.storyId?{storyId:job.storyId}:{})}};
-  case'analyze':if(!job.articleId)return null;return {id:'analysis:'+job.articleId,priority:10,expires:t+7*DAY,payload:{type:'analyze',articleId:job.articleId}};
+  case'analyze':if(!job.articleId)return null;return {id:'analysis:'+job.articleId,priority:10,expires:t+DAY,payload:{type:'analyze',articleId:job.articleId}};
   default:return null;
  }
 }
@@ -21,7 +21,7 @@ export function retryDelay(attempts,requested=0){return Math.min(21600,Math.max(
 export async function persistWork(env,job,delay=0){
  const t=now(),w=workSpec(job,t);if(!w)return false;
  if(w.expires<=t)return true;
- await env.DB.prepare("INSERT OR IGNORE INTO newsroom_work(id,type,payload_json,priority,state,created_at,due_at,expires_at,updated_at) VALUES(?1,?2,?3,?4,'waiting',?5,?6,?7,?5)").bind(w.id,job.type,JSON.stringify(w.payload),w.priority,t,t+Math.max(0,delay),w.expires).run();return true;
+ await env.DB.prepare("INSERT OR IGNORE INTO newsroom_work(id,type,payload_json,priority,state,created_at,due_at,expires_at,updated_at) SELECT ?1,?2,?3,?4,'waiting',?5,?6,?7,?5 WHERE ?2<>'analyze' OR (SELECT COUNT(*) FROM newsroom_work WHERE type='analyze' AND state IN ('waiting','leased') AND expires_at>?5)<12").bind(w.id,job.type,JSON.stringify(w.payload),w.priority,t,t+Math.max(0,delay),w.expires).run();return true;
 }
 async function recover(env,t){
  // Only unsent work may release its own execution fence. Unknown dispatches are quarantined.
