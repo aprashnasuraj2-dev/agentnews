@@ -1,12 +1,15 @@
 /* eslint-disable */
 // Durable duplicate-dispatch fence + hash-linked execution receipts.
 // Receipts deliberately exclude prompts, generated prose and credentials.
+import {bindFence} from './durable-work.js';
 const enc=new TextEncoder();
 async function sha(value){const b=await crypto.subtle.digest('SHA-256',enc.encode(value));return 'sha256:'+Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')}
 function safeId(v,max=240){return typeof v==='string'&&v.length>0&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v)}
 export async function claimInvocation(env,{operationKey,runId,version}){
   if(!safeId(operationKey)||!safeId(runId,96)||!safeId(version,128))throw new Error('INVOCATION_SHAPE');
-  const now=Math.floor(Date.now()/1000),r=await env.DB.prepare("INSERT OR IGNORE INTO execution_fences(operation_key,run_id,version,state,claimed_at) VALUES(?1,?2,?3,'consumed_or_unknown',?4)").bind(operationKey,runId,version,now).run();
+  const now=Math.floor(Date.now()/1000);await bindFence(env,operationKey,runId);
+  const w=env.__work;
+  const r=w?await env.DB.prepare("INSERT OR IGNORE INTO execution_fences(operation_key,run_id,version,state,claimed_at) SELECT ?1,?2,?3,'consumed_or_unknown',?4 WHERE EXISTS(SELECT 1 FROM newsroom_work WHERE id=?5 AND lease_token=?6 AND state='leased' AND phase='before_dispatch' AND lease_until>?4)").bind(operationKey,runId,version,now,w.id,w.token).run():await env.DB.prepare("INSERT OR IGNORE INTO execution_fences(operation_key,run_id,version,state,claimed_at) VALUES(?1,?2,?3,'consumed_or_unknown',?4)").bind(operationKey,runId,version,now).run();
   return (r.meta?.changes||0)>0;
 }
 export async function completeInvocation(env,operationKey){await env.DB.prepare("UPDATE execution_fences SET state='completed',finished_at=?2 WHERE operation_key=?1 AND state='consumed_or_unknown'").bind(operationKey,Math.floor(Date.now()/1000)).run()}
