@@ -469,11 +469,21 @@ CREATE TABLE IF NOT EXISTS newsroom_inference_attempts (
 CREATE INDEX IF NOT EXISTS newsroom_inference_work ON newsroom_inference_attempts(work_id,started_at);
 
 CREATE TABLE IF NOT EXISTS court_progress (
- day TEXT PRIMARY KEY CHECK(length(day)=10),
- story_id TEXT NOT NULL REFERENCES stories(id),
+ case_id TEXT PRIMARY KEY,
+ day TEXT NOT NULL CHECK(length(day)=10),
+ story_id TEXT REFERENCES stories(id),
+ origin TEXT NOT NULL DEFAULT 'newsroom' CHECK(origin IN ('newsroom','qualification')),
  context_json TEXT NOT NULL CHECK(json_valid(context_json)),
  stage INTEGER NOT NULL DEFAULT 0 CHECK(stage BETWEEN 0 AND 4),
  rounds_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(rounds_json)),
  trace_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(trace_json)),
  updated_at INTEGER NOT NULL
 );
+
+-- Candidate public RSS endpoints; transport verified by existing health and backoff.
+INSERT OR IGNORE INTO sources(id,name,feed_url,homepage_url,language,enabled,fetch_interval_min) VALUES
+('onlinekhabar-ne','अनलाइनखबर','https://www.onlinekhabar.com/feed','https://www.onlinekhabar.com','ne',1,30),
+('ratopati-ne','रातोपाटी','https://www.ratopati.com/feed','https://www.ratopati.com','ne',1,30),
+('arthasarokar-ne','अर्थ सरोकार','https://arthasarokar.com/feed','https://arthasarokar.com','ne',1,30),
+('onlinekhabar-en','OnlineKhabar English','https://english.onlinekhabar.com/feed','https://english.onlinekhabar.com','en',1,30);
+UPDATE sources SET fetch_interval_min=30 WHERE enabled=1;

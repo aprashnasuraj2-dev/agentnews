@@ -27,9 +27,10 @@ async function recover(env,t){
  // Only unsent work may release its own execution fence. Unknown dispatches are quarantined.
  const stale=(await env.DB.prepare("SELECT id,lease_token,phase,operation_key,run_id,expires_at,attempts,EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=newsroom_work.id) checkpoint FROM newsroom_work WHERE state='leased' AND lease_until<=?1 ORDER BY lease_until LIMIT 4").bind(t).all()).results;
  for(const w of stale){
-  const safe=w.phase==='before_dispatch',resumable=safe||Boolean(w.checkpoint),next=resumable?(w.expires_at<=t?'expired':w.attempts>=16?'failed':'waiting'):'uncertain';
-  const guard="EXISTS(SELECT 1 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until<=?3)";
+  const recoverCourt=!w.checkpoint&&(w.id.startsWith('debate:')||/^probe:.*:debate$/.test(w.id)),safe=w.phase==='before_dispatch'||recoverCourt,resumable=safe||Boolean(w.checkpoint),next=resumable?(w.expires_at<=t?'expired':w.attempts>=16?'failed':'waiting'):'uncertain';
+  const guard="EXISTS(SELECT 1 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until<=?3)";
   const stmts=[];
+  if(recoverCourt&&w.phase==='dispatched')stmts.push(env.DB.prepare("UPDATE newsroom_inference_attempts SET status='uncertain_failure',finished_at=?2 WHERE work_id=?1 AND status='sent' AND EXISTS(SELECT 1 FROM newsroom_work WHERE id=?1 AND lease_token=?3 AND state='leased' AND lease_until<=?2)").bind(w.id,t,w.lease_token));
   if(safe&&w.operation_key&&w.run_id)stmts.push(env.DB.prepare("DELETE FROM execution_fences WHERE operation_key=?4 AND run_id=?5 AND state='consumed_or_unknown' AND "+guard).bind(w.id,w.lease_token,t,w.operation_key,w.run_id));
   stmts.push(env.DB.prepare("UPDATE newsroom_work SET state=?3,reason=?4,due_at=?5,lease_token=NULL,lease_until=NULL,updated_at=?6 WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until<=?6").bind(w.id,w.lease_token,next,w.checkpoint?'validated_checkpoint_waiting':safe?'interrupted_before_dispatch':'dispatch_outcome_unknown',t+900,t));
   await env.DB.batch(stmts);

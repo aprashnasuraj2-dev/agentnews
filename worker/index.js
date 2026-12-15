@@ -38,7 +38,7 @@ function independenceKey(sourceId,author=''){
   if(/reuters|रोयटर्स/.test(a))return 'wire:reuters';
   if(/associated press|\bap\b/.test(a))return 'wire:ap';
   if(/agence france|\bafp\b/.test(a))return 'wire:afp';
-  return 'outlet:'+sourceId;
+  return 'outlet:'+String(sourceId).replace(/-(ne|en)$/,'');
 }
 function feedAllowed(source){
   try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&(feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
@@ -76,7 +76,7 @@ async function ingestSource(env,source,runId){
   const res=await fetch(source.feed_url,{headers,signal:AbortSignal.timeout(12_000)});
   if(res.status===304){await env.DB.prepare('UPDATE sources SET last_fetched_at=?2 WHERE id=?1').bind(source.id,nowSec()).run();await recordSourceSuccess(env,source.id);await event(env,runId,'सङ्कलक','collect','स्रोतमा नयाँ RSS सामग्री भेटिएन।',{source:source.id});return 0}
   if(!res.ok)throw new Error('feed '+source.id+' returned '+res.status);
-  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,8);
+  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,6);
   if(!items.length)throw new Error('feed '+source.id+' contained no parseable items ('+type+')');
   const recent=(await env.DB.prepare("SELECT id,source_id,title,author,cluster_key,published_at,fetched_at FROM raw_articles WHERE source_id<>?1 AND fetched_at>?2 ORDER BY fetched_at DESC LIMIT 60").bind(source.id,nowSec()-48*3600).all()).results;
   const ready=await hasQualifiedRoute(env,{requiresTools:env.AGENT_TOOLS_ENABLED==='true'});
@@ -100,7 +100,7 @@ async function ingestSource(env,source,runId){
 }
 async function handleIngest(env,job){
   const runId=await startRun(env,'ingest','queue',job);try{
-    const now=nowSec(),rows=job.sourceId?(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.id=?1 AND s.enabled=1 AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?2)").bind(job.sourceId,now).all()).results:(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1 AND (s.last_fetched_at IS NULL OR s.last_fetched_at<=?1-(s.fetch_interval_min*60)) AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?1) ORDER BY COALESCE(s.last_fetched_at,0) ASC LIMIT 6").bind(now).all()).results;
+    const now=nowSec(),rows=job.sourceId?(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.id=?1 AND s.enabled=1 AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?2)").bind(job.sourceId,now).all()).results:(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1 AND (s.last_fetched_at IS NULL OR s.last_fetched_at<=?1-(s.fetch_interval_min*60)) AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?1) ORDER BY COALESCE(s.last_fetched_at,0) ASC LIMIT 2").bind(now).all()).results;
     let total=0,failures=0;for(const source of rows){try{total+=await ingestSource(env,source,runId)}catch(e){failures++;const health=await recordSourceFailure(env,source.id,e);await event(env,runId,'सङ्कलक','error','स्रोत सङ्कलन असफल भयो; backoff लागू गरियो।',{source:source.id,error:String(e?.message||e).slice(0,300),health})}}
     await finishRun(env,runId,rows.length&&failures===rows.length?'failed':'succeeded',{error:rows.length&&failures===rows.length?'all selected sources failed':null});return total;
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
@@ -216,8 +216,8 @@ async function handleReleaseProbe(env,job){
  const runId=await startRun(env,'release_probe_'+job.kind,'release-probe',{release:job.release,kind:job.kind}),operationKey='release-probe:'+job.release+':'+job.kind;
  if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified route'});throw deferred('no_qualified_route',3600)}
  if(!await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION})){await finishRun(env,runId,'skipped',{error:'already attempted'});return}
- try{const x=await releaseProbe(env,job.kind);await completeInvocation(env,operationKey);await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:env.__trace?.length||1});}
- catch(e){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,e?.code==='NEWSROOM_DEFER'?'skipped':'failed',{error:String(e?.message||e).slice(0,300),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e;}
+ try{const x=await releaseProbe(env,job.kind);await completeInvocation(env,operationKey);await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||env.__trace?.length||1});}
+ catch(e){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,(e?.code==='NEWSROOM_DEFER'||e?.code==='COURT_STAGE_NEXT')?'skipped':'failed',{error:String(e?.message||e).slice(0,300),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e;}
 }
 async function consume(env,job){switch(job.type){case'release_probe':return handleReleaseProbe(env,job);case'durable_work':return executeWork(env,job,consume);case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return checkForgotten(env,job.day);case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['forgotten','prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){

@@ -102,7 +102,7 @@ export async function publishAccountability(env,kind){
  const rows=(await env.DB.prepare("SELECT a.day,a.state,a.reason,a.run_id,a.story_id,a.payload_json,a.published_at,s.slug,s.headline_ne,o.result,o.evidence_url,o.evidence_json,o.method,o.revision,o.explanation_ne,o.resolved_at FROM accountability_daily a LEFT JOIN stories s ON s.id=a.story_id LEFT JOIN prediction_outcome_latest o ON a.kind='prediction' AND o.day=a.day WHERE a.kind=?1 ORDER BY a.day DESC LIMIT 90").bind(kind).all()).results;
  const counts=kind==='prediction'?(await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN o.result='correct' THEN 1 ELSE 0 END) correct,SUM(CASE WHEN o.result='incorrect' THEN 1 ELSE 0 END) incorrect,SUM(CASE WHEN o.result='void' THEN 1 ELSE 0 END) void,SUM(CASE WHEN o.day IS NULL THEN 1 ELSE 0 END) pending FROM accountability_daily a LEFT JOIN prediction_outcome_latest o ON o.day=a.day WHERE a.kind='prediction' AND a.state='published'").first()):null;
  const current=rows.find(r=>r.day===today);
- const progress=kind==='debate'?(await env.DB.prepare('SELECT stage,trace_json,updated_at FROM court_progress WHERE day=?1').bind(today).first()):null;
+ const progress=kind==='debate'?(await env.DB.prepare('SELECT stage,trace_json,updated_at FROM court_progress WHERE case_id=?1').bind(today).first()):null;
  const items=rows.filter(r=>r.state==='published').map(({payload_json,evidence_json,run_id:_,...r})=>({...r,outcome_sources:evidence_json?JSON.parse(evidence_json):[],payload:JSON.parse(payload_json),resolution_status:r.result|| (kind==='prediction'?(JSON.parse(payload_json).deadline<today?'awaiting_evidence':'pending'):null)}));
  await put(env,kind,{ok:true,schema:'accountability/v1',kind,generated_at,day:today,daily:{state:current?.state||'waiting',published:current?.state==='published'?1:0,runs:current?.run_id?1:0,reason:current?.reason||null,progress:progress?{completed:progress.stage,total:5,trace:JSON.parse(progress.trace_json),updated_at:progress.updated_at}:null},items,stats:counts?{...counts,accuracy:accuracy(Number(counts.correct)||0,Number(counts.incorrect)||0)}:null});
 }
@@ -111,7 +111,7 @@ async function publishValidated(env,c,ops){
  if(!KINDS.includes(kind)||day!==kathmanduDay()||operationKey!=='accountability:'+kind+':'+day)throw new Error('CHECKPOINT_SLOT_MISMATCH');
  const existing=await env.DB.prepare("SELECT state,story_id,run_id FROM accountability_daily WHERE kind=?1 AND day=?2").bind(kind,day).first();
  if(!existing||existing.story_id!==storyId||existing.run_id!==runId)throw new Error('CHECKPOINT_SUBJECT_MISMATCH');
- if(existing.state==='published')return;
+ if(existing.state==='published'){await completeInvocation(env,operationKey);return;}
  const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:VERSION,plan:plan(kind),subjectId:storyId,artifactId:kind+':'+day,status:'published',route,execution,sourceHashes});
  const payload={...data,receipt_pin:receipt.receiptPin,provider:route.provider,model:route.model};
  // A unique daily row and the immutable-publication trigger prevent duplicate public records.

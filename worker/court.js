@@ -3,11 +3,11 @@ import {runAgent} from './tool-runtime.js';
 import {parseJsonObject} from './providers.js';
 import {deferred} from './durable-work.js';
 export const COURT_STAGES=Object.freeze([
- {id:'for-open',agent:'adhivakta',side:'for',turns:['opening'],tokens:1200},
- {id:'against-challenge',agent:'pratibadi',side:'against',turns:['opening','challenge'],tokens:2200},
- {id:'for-rebuttal',agent:'adhivakta',side:'for',turns:['answer','challenge','closing'],tokens:3000},
- {id:'against-rebuttal',agent:'pratibadi',side:'against',turns:['answer','closing'],tokens:2200},
- {id:'judge',agent:'nyayadhish',side:null,turns:[],tokens:2500}
+ {id:'for-open',agent:'adhivakta',side:'for',turns:['opening'],tokens:2000},
+ {id:'against-challenge',agent:'pratibadi',side:'against',turns:['opening','challenge'],tokens:3200},
+ {id:'for-rebuttal',agent:'adhivakta',side:'for',turns:['answer','challenge','closing'],tokens:4500},
+ {id:'against-rebuttal',agent:'pratibadi',side:'against',turns:['answer','closing'],tokens:3200},
+ {id:'judge',agent:'nyayadhish',side:null,turns:[],tokens:3000}
 ]);
 const now=()=>Math.floor(Date.now()/1000);
 const textOk=(x,min,max)=>typeof x==='string'&&x.trim().length>=min&&x.length<=max&&/[\u0900-\u097f]/.test(x);
@@ -28,13 +28,13 @@ export function validateCourtStage(stage,x,ids,previous=[]){
  if(new Set(rounds.map(r=>r.text_ne.trim())).size!==rounds.length)throw new Error('COURT_STAGE_REPEAT');
  return {rounds};
 }
-export async function courtContext(env,day,selected){
- const existing=await env.DB.prepare('SELECT * FROM court_progress WHERE day=?1').bind(day).first();
+export async function courtContext(env,day,selected,{caseId=day,reference=false}={}){
+ const existing=await env.DB.prepare('SELECT * FROM court_progress WHERE case_id=?1').bind(caseId).first();
  if(existing)return {ctx:JSON.parse(existing.context_json),progress:existing};
  if(!selected)return null;
  const ctx={story:selected.story,sources:selected.sources.map(s=>({...s,snippet:String(s.snippet||'').slice(0,650)}))};
- await env.DB.prepare("INSERT OR IGNORE INTO court_progress(day,story_id,context_json,updated_at) VALUES(?1,?2,?3,?4)").bind(day,ctx.story.id,JSON.stringify(ctx),now()).run();
- const progress=await env.DB.prepare('SELECT * FROM court_progress WHERE day=?1').bind(day).first();
+ await env.DB.prepare("INSERT OR IGNORE INTO court_progress(case_id,day,story_id,origin,context_json,updated_at) VALUES(?1,?2,?3,?4,?5,?6)").bind(caseId,day,reference?null:ctx.story.id,reference?'qualification':'newsroom',JSON.stringify(ctx),now()).run();
+ const progress=await env.DB.prepare('SELECT * FROM court_progress WHERE case_id=?1').bind(caseId).first();
  return {ctx:JSON.parse(progress.context_json),progress};
 }
 export function courtPrompt(stage,ids,previous){
@@ -53,8 +53,8 @@ export async function advanceCourt(env,day,ctx,progress){
  if(stage.id==='judge')return {data:{...data,rounds,stage_trace:nextTrace,format:'multi-agent-court/v3',roleplay:true},route:r.route,receipt:{...r.receipt,modelCalls:nextTrace.length,totalCalls:nextTrace.length,steps:nextTrace.length,elapsedMs:nextTrace.reduce((n,v)=>n+v.elapsed_ms,0)}};
  const w=env.__work,t=now(),nextRounds=[...rounds,...data.rounds];
  const out=await env.DB.batch([
- env.DB.prepare("UPDATE court_progress SET stage=stage+1,rounds_json=?3,trace_json=?4,updated_at=?5 WHERE day=?1 AND stage=?2 AND EXISTS(SELECT 1 FROM newsroom_work WHERE id=?6 AND lease_token=?7 AND state='leased' AND phase='dispatched' AND lease_until>?5)").bind(day,progress.stage,JSON.stringify(nextRounds),JSON.stringify(nextTrace),t,w.id,w.token),
- env.DB.prepare("UPDATE newsroom_work SET phase='before_dispatch',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='dispatched' AND EXISTS(SELECT 1 FROM court_progress WHERE day=?4 AND stage=?5)").bind(w.id,w.token,t,day,progress.stage+1)
+ env.DB.prepare("UPDATE court_progress SET stage=stage+1,rounds_json=?3,trace_json=?4,updated_at=?5 WHERE case_id=?1 AND stage=?2 AND EXISTS(SELECT 1 FROM newsroom_work WHERE id=?6 AND lease_token=?7 AND state='leased' AND phase='dispatched' AND lease_until>?5)").bind(progress.case_id,progress.stage,JSON.stringify(nextRounds),JSON.stringify(nextTrace),t,w.id,w.token),
+ env.DB.prepare("UPDATE newsroom_work SET phase='before_dispatch',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='dispatched' AND EXISTS(SELECT 1 FROM court_progress WHERE case_id=?4 AND stage=?5)").bind(w.id,w.token,t,progress.case_id,progress.stage+1)
  ]);
  if(!out[0].meta?.changes||!out[1].meta?.changes)throw new Error('COURT_CHECKPOINT_LOST');
  const e=deferred('court_stage_complete:'+stage.id,60);e.code='COURT_STAGE_NEXT';throw e;
