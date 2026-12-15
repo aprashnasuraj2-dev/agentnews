@@ -5,7 +5,6 @@ const ENDPOINTS=Object.freeze({
   keenable:'https://api.keenable.ai/v1/search/public',
   langsearch:'https://api.langsearch.com/v1/web-search',
   tavily:'https://api.tavily.com/search',
-  mymemory:'https://api.mymemory.translated.net/get',
   ddgs:'https://html.duckduckgo.com/html/'
 });
 const enc=new TextEncoder(),NEPALI=/[\u0900-\u097f]/g,LATIN=/[A-Za-z]/g;
@@ -63,23 +62,15 @@ async function callDdgs(env,q,n){
 }
 const CALLS={keenable:callKeenable,langsearch:callLangSearch,tavily:callTavily,searxng:callSearxng,ddgs:callDdgs};
 
-export async function translateToNepali(env,value,{sourceLanguage='en'}={}){
-  const text=clean(value,1000);if(!text)return null;if(sourceLanguage==='ne'||nepaliDominant(text))return text;
-  const q=text.slice(0,450),cacheKey=await sha('tr:'+sourceLanguage+':ne:'+q),now=nowSec(),cached=await env.DB.prepare("SELECT payload_json FROM research_cache WHERE cache_key=?1 AND kind='translation' AND expires_at>?2").bind(cacheKey,now).first();if(cached){try{return JSON.parse(cached.payload_json)?.text_ne||null}catch{}}
-  if(!(await ready(env,'mymemory')))return null;const cap=int(env.TRANSLATION_DAILY_CHAR_CAP,4000,500,5000);if(!(await reserve(env,'translation:mymemory',dayKey(),q.length,cap,120)))return null;
-  const u=new URL(ENDPOINTS.mymemory);u.searchParams.set('q',q);u.searchParams.set('langpair',sourceLanguage+'|ne');u.searchParams.set('mt','1');
-  let res;try{res=await fetch(u.toString(),{headers:{accept:'application/json','user-agent':'AalochakBot/1.6'},signal:AbortSignal.timeout(8000),redirect:'manual'})}catch(e){await failure(env,'mymemory',0,e);return null}
-  if(!res.ok){await failure(env,'mymemory',res.status,'translation '+res.status,retryAfter(res));return null}let body;try{body=await res.json()}catch{await failure(env,'mymemory',502,'invalid translation json');return null}
-  const out=clean(body?.responseData?.translatedText,1200);if(!nepaliDominant(out)){await failure(env,'mymemory',422,'non-Nepali translation');return null}
-  await success(env,'mymemory',res.status);await env.DB.prepare("INSERT OR REPLACE INTO research_cache(cache_key,kind,query,payload_json,provider,created_at,expires_at) VALUES(?1,'translation',?2,?3,'mymemory',?4,?5)").bind(cacheKey,'sha256:'+await sha(q),JSON.stringify({text_ne:out}),now,now+30*86400).run();return out;
-}
+// Compatibility export: native Nepali is returned unchanged; no translation service is called.
+export async function translateToNepali(_env,value,{sourceLanguage='en'}={}){return sourceLanguage==='ne'?clean(value,1000)||null:null;}
 function rawContext(rows){return rows.slice(0,3).map((r,i)=>(i+1)+'. '+clean(r.title,150)+' — '+clean(r.snippet,260)).join('\n').slice(0,1500)}
 export async function searchDiscovery(env,query,{maxResults=5,sourceLanguage='en'}={}){
   const q=clean(query,300);if(q.length<4)return {provider:null,providers_tried:[],results:[],context_raw:null,context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false};
-  const cacheKey=await sha('search:v3:'+String(env.SEARCH_ENGINE_ORDER||'default')+':'+sourceLanguage+':'+q),now=nowSec(),cached=await env.DB.prepare("SELECT payload_json FROM research_cache WHERE cache_key=?1 AND kind='search' AND expires_at>?2").bind(cacheKey,now).first();if(cached){try{return {...JSON.parse(cached.payload_json),cached:true}}catch{}}
+  const cacheKey=await sha('search:v4-native:'+String(env.SEARCH_ENGINE_ORDER||'default')+':'+sourceLanguage+':'+q),now=nowSec(),cached=await env.DB.prepare("SELECT payload_json FROM research_cache WHERE cache_key=?1 AND kind='search' AND expires_at>?2").bind(cacheKey,now).first();if(cached){try{return {...JSON.parse(cached.payload_json),cached:true}}catch{}}
   const order=clean(env.SEARCH_ENGINE_ORDER||'keenable,langsearch,tavily,searxng,ddgs',120).split(',').map(x=>x.trim()).filter(x=>CALLS[x]),attemptCap=int(env.SEARCH_MAX_ATTEMPTS,2,1,3),tried=[];let chosen=null;
-  for(const engine of order){if(tried.length>=attemptCap)break;if(!(await ready(env,engine))){tried.push({provider:engine,status:'cooldown'});continue}try{const r=await CALLS[engine](env,q,Math.max(1,Math.min(6,Number(maxResults)||5)),sourceLanguage);tried.push({provider:engine,status:r.skipped||'ok',count:r.rows.length});if(r.rows.length){await success(env,engine,200);chosen=r;break}}catch(e){await failure(env,engine,Number(e?.status)||0,e?.message||e,e?.retry);tried.push({provider:engine,status:'error'})}}
-  const rows=chosen?.rows||[],raw=rawContext(rows),contextNe=env.MYMEMORY_ENABLED==='true'&&raw&&sourceLanguage!=='ne'?await translateToNepali(env,raw,{sourceLanguage}):nepaliDominant(raw)?raw:null;
+  for(const engine of order){if(tried.length>=attemptCap)break;if(!(await ready(env,engine))){tried.push({provider:engine,status:'cooldown'});continue}try{const r=await CALLS[engine](env,q,Math.max(1,Math.min(6,Number(maxResults)||5)),sourceLanguage);tried.push({provider:engine,status:r.skipped||'ok',count:r.rows.length});r.rows=r.rows.filter(row=>sourceLanguage==='ne'?nepaliDominant(row.title):!nepaliDominant(row.title));if(r.rows.length){await success(env,engine,200);chosen=r;break}}catch(e){await failure(env,engine,Number(e?.status)||0,e?.message||e,e?.retry);tried.push({provider:engine,status:'error'})}}
+  const rows=chosen?.rows||[],raw=rawContext(rows),contextNe=sourceLanguage==='ne'&&nepaliDominant(raw)?raw:null;
   const payload={provider:chosen?.provider||null,providers_tried:tried,results:rows.map(({url,rank,provider})=>({url,rank,provider})),context_raw:raw||null,context_ne:contextNe,verificationStatus:'discovery_only_not_evidence',cached:false,retrieved_at:new Date().toISOString()};
   await env.DB.prepare("INSERT OR REPLACE INTO research_cache(cache_key,kind,query,payload_json,provider,created_at,expires_at) VALUES(?1,'search',?2,?3,?4,?5,?6)").bind(cacheKey,'sha256:'+await sha(q),JSON.stringify(payload),chosen?.provider||'none',now,now+1800).run();return payload;
 }
