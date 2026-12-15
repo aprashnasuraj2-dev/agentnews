@@ -1,0 +1,100 @@
+name: Prepare direct Pages transfer
+on:
+  push:
+    branches: [pages-direct-transfer-20261215]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: refs/heads/pages-direct-transfer-20261215
+      - name: Retrieve qualified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/aprashnasuraj2-dev/agentnews/actions/artifacts/16886017634/zip > /tmp/release.zip
+          unzip -tq /tmp/release.zip
+          mkdir -p /tmp/qualified
+          unzip -q /tmp/release.zip -d /tmp/qualified
+          test -f /tmp/qualified/out/ne/index.html
+          test -f /tmp/qualified/out/og/parliament.png
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Package audited Pages functions
+        run: |
+          cat > .pages-transfer-entry.mjs <<'EOF'
+          import {onRequest as publicSnapshot} from './functions/api/public/[[path]].js';
+          import {onRequest as publicBackend} from './functions/api/[[path]].js';
+          import {onRequestGet as sitemap} from './functions/sitemap.xml.js';
+          import {renderSharedStory} from './worker/story-share.js';
+          export default {
+            async fetch(request,env,ctx) {
+              const url=new URL(request.url),path=url.pathname;
+              const context={request,env,waitUntil:p=>ctx.waitUntil(p)};
+              if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
+              if(path.startsWith('/api/public/'))return publicSnapshot({...context,params:{path:path.slice('/api/public/'.length).split('/')}});
+              if(path==='/api/health')return Response.json({ok:true,service:'nepaliaiagent-pages',release:'180d8458'},{headers:{'cache-control':'public,max-age=300'}});
+              if(path==='/api/agents/profiles')return publicBackend(context);
+              if(path.startsWith('/api/'))return new Response('Not found',{status:404});
+              if(path==='/sitemap.xml')return sitemap(context);
+              if(/^\/(ne|en)\/story\/read\/?$/.test(path))return renderSharedStory(env,request,ctx);
+              return env.ASSETS.fetch(request);
+            }
+          };
+          EOF
+          npx --yes esbuild@latest .pages-transfer-entry.mjs --bundle --platform=browser --format=esm --outfile=/tmp/pages-worker.js
+          rm .pages-transfer-entry.mjs
+      - name: Encode public release files
+        run: |
+          python -m pip install --quiet blake3
+          mkdir -p .pages-transfer
+          python <<'PY'
+          import pathlib, json, gzip, base64, mimetypes, hashlib
+          from blake3 import blake3
+          root=pathlib.Path('/tmp/qualified/out')
+          dest=pathlib.Path('.pages-transfer')
+          manifest={}
+          unique={}
+          for p in sorted(root.rglob('*')):
+              if not p.is_file(): continue
+              rel=p.relative_to(root).as_posix()
+              if rel in ('_redirects','_routes.json','_headers','_worker.js'): continue
+              data=p.read_bytes()
+              val=base64.b64encode(data).decode()
+              ext=p.suffix.lstrip('.')
+              key=blake3((val+ext).encode()).hexdigest()[:32]
+              mime=mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
+              if ext=='js': mime='application/javascript'
+              if ext=='woff2': mime='font/woff2'
+              manifest['/'+rel]=key
+              unique.setdefault(key,{'key':key,'value':val,'base64':True,'metadata':{'contentType':mime}})
+          def pack(items): return gzip.compress(json.dumps(items,separators=(',',':')).encode(),compresslevel=6,mtime=0)
+          chunks=[]; group=[]
+          for asset in unique.values():
+              candidate=group+[asset]
+              if group and len(pack(candidate))>180000:
+                  chunks.append(pack(group));group=[asset]
+              else: group=candidate
+          if group: chunks.append(pack(group))
+          for i,b in enumerate(chunks): (dest/f'batch-{i:03d}.b64').write_text(base64.b64encode(b).decode())
+          worker=pathlib.Path('/tmp/pages-worker.js').read_text()
+          redirects=(root/'_redirects').read_text()
+          routes=(root/'_routes.json').read_text()
+          info={'revision':'180d8458826b09839f6e0b96f9aec66f6e441a57db03ef4fc30c8c95947db9dc','artifact':16886017634,'files':len(manifest),'unique':len(unique),'batches':len(chunks),'manifest':manifest,'worker':worker,'redirects':redirects,'routes':routes,'headers':(root/'_headers').read_text() if (root/'_headers').exists() else ''}
+          (dest/'manifest.json').write_text(json.dumps(info,separators=(',',':')))
+          print({k:info[k] for k in ('revision','files','unique','batches')})
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f .pages-transfer
+          git commit -m "Transfer qualified public Pages assets"
+          git push origin HEAD:refs/heads/pages-direct-transfer-20261215
