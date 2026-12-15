@@ -78,6 +78,70 @@ jobs:
             test-results/
           if-no-files-found: ignore
 
+
+  stage-verified-release:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - name: Download verified release artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pages-release
+          path: /tmp/pages-release
+      - name: Prepare opaque-key Pages upload shards
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/release-stage
+          mkdir -p /tmp/release-stage/assets
+          node <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+          const source='/tmp/pages-release/out',stage='/tmp/release-stage',limit=350000;
+          const mime={'.html':'text/html; charset=utf-8','.txt':'text/plain; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.webmanifest':'application/manifest+json; charset=utf-8'};
+          const special=new Set(['/_headers','/_redirects','/_routes.json']);
+          const files=[];
+          function walk(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())walk(p);else files.push(p)}}
+          walk(source);files.sort();
+          const manifest={},entries=[];
+          for(const file of files){
+            const rel='/'+path.relative(source,file).split(path.sep).join('/');
+            if(special.has(rel))continue;
+            const bytes=fs.readFileSync(file),base64=bytes.toString('base64'),ext=path.extname(file).toLowerCase();
+            const key=crypto.createHash('md5').update(base64).update(ext.slice(1)).digest('hex');
+            manifest[rel]=key;
+            entries.push({key,value:base64,metadata:{contentType:mime[ext]||'application/octet-stream'},base64:true});
+          }
+          fs.writeFileSync(path.join(stage,'manifest.json'),JSON.stringify(manifest));
+          let shard=[],size=2,index=0;
+          const flush=()=>{if(!shard.length)return;fs.writeFileSync(path.join(stage,'assets',String(index++).padStart(3,'0')+'.json'),JSON.stringify(shard));shard=[];size=2};
+          for(const entry of entries){const s=JSON.stringify(entry),extra=s.length+(shard.length?1:0);if(shard.length&&size+extra>limit)flush();shard.push(entry);size+=extra}
+          flush();
+          fs.writeFileSync(path.join(stage,'release.json'),JSON.stringify({commit:process.env.RELEASE_SHA,asset_count:entries.length,shard_count:index,generated_at:new Date().toISOString()}));
+          for(const name of ['_headers','_redirects','_routes.json'])fs.copyFileSync(path.join(source,name),path.join(stage,name));
+          fs.copyFileSync('/tmp/pages-release/pages-function-worker.js',path.join(stage,'pages-function-worker.js'));
+          fs.copyFileSync('/tmp/pages-release/worker-dist/index.js',path.join(stage,'worker-index.js'));
+          NODE
+          git config user.name "release-stager"
+          git config user.email "release-stager@users.noreply.github.com"
+          git checkout --orphan release/staging
+          git rm -rf .
+          cp -a /tmp/release-stage/. .
+          git add -A
+          git commit -m "Stage verified release ${RELEASE_SHA}"
+          git push --force origin HEAD:refs/heads/release/staging
+
   cleanup-merged-release-branches:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: verify
