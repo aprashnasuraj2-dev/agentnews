@@ -34,3 +34,9 @@ CREATE TABLE IF NOT EXISTS forgotten_search_state (
  provider TEXT,
  result_count INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS forgotten_search_runs (
+ day TEXT PRIMARY KEY,
+ story_id TEXT NOT NULL REFERENCES stories(id),
+ claimed_at INTEGER NOT NULL
+);
