@@ -46,6 +46,7 @@ export async function qualifyExactRoute(env,{platform,model,checkTools=true,forc
   if(!force&&existing&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
   const route=await exactRoute(env,String(platform||''),String(model||''));if(!route)return {status:'refused',code:'ROUTE_NOT_ELIGIBLE',calls:0};
   const started=Date.now(),chat=await one(env,route,{tool:false});let probe=null,calls=chat.calls||0;
+  if(route.platform==='google'&&calls===0)return {status:'skipped',provider:p,model:m,code:chat.code,calls:0,chatVerified:!!existing};
   if(chat.ok&&checkTools===true){probe=await one(env,route,{tool:true});calls+=probe.calls||0}
   const passed=chat.ok,toolsOk=checkTools===true&&probe?.ok===true?1:0,now=Date.now(),expires=now+7*24*60*60*1000;
   await env.DB.batch([
