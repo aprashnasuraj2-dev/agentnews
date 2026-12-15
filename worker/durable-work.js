@@ -17,7 +17,7 @@ export function workSpec(job,t=now()){
  }
 }
 export function deferred(reason='quota_wait',retrySeconds=1800){const e=new Error(reason);e.code='NEWSROOM_DEFER';e.retrySeconds=retrySeconds;return e}
-export function retryDelay(attempts,requested=0){return Math.min(3600,Math.max(300,Number(requested)||0,300*2**Math.min(4,Math.max(0,attempts-1))))}
+export function retryDelay(attempts,requested=0){return Math.min(21600,Math.max(900,Number(requested)||0,900*2**Math.min(5,Math.max(0,attempts-1))))}
 export async function persistWork(env,job,delay=0){
  const t=now(),w=workSpec(job,t);if(!w)return false;
  if(w.expires<=t)return true;
