@@ -32,7 +32,7 @@ export async function runAgent(env,{messages,tools=[],limits:rawLimits={},temper
   const budget=new ExecutionBudget(rawLimits),approved=normalizeTools(tools),byName=new Map(approved.map(t=>[t.name,t])),conversation=structuredClone(messages),seenCalls=new Set(),deadline=AbortSignal.timeout(budget.limits.timeoutMs);
   const publicEditorial=editorialPurpose(purpose);
   if(publicEditorial){const sys=conversation.find(m=>m.role==='system');if(sys)sys.content=String(sys.content||'')+'\n\n'+NEPALI_EDITORIAL_POLICY;else conversation.unshift({role:'system',content:NEPALI_EDITORIAL_POLICY})}
-  const admission=publicEditorial?(raw)=>{assertPublicNepali(parseJsonObject(raw));if(validate)validate(raw)}:validate;
+  const admission=publicEditorial?(raw)=>{if(purpose!=='analysis')assertPublicNepali(parseJsonObject(raw));if(validate)validate(raw)}:validate;
   for(;;){
     budget.nextStep();budget.checkContext(conversation);budget.consumeModel();
     const r=await infer(env,{messages:conversation,tools:approved.length?toolEnvelope(approved):undefined,temperature,maxTokens,purpose,signal:deadline,validate:admission,jsonSchema});
