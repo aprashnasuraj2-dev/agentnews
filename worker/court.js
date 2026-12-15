@@ -13,7 +13,7 @@ export const COURT_STAGES=Object.freeze([
 const now=()=>Math.floor(Date.now()/1000);
 const textOk=(x,min,max)=>typeof x==='string'&&x.trim().length>=min&&x.length<=max&&/[\u0900-\u097f]/.test(x);
 const stopWords=new Set(['को','का','की','र','मा','ले','लाई','बाट','भएको','हुने','यो','त्यो','एक','तर','पनि','छ','छन्','हो','भने','गरे','गर्न','बारे']);
-function semanticTokens(value){return new Set(String(value||'').normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(v=>v.length>=3&&!stopWords.has(v)))}
+function semanticTokens(value){return new Set(String(value||'').normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(v=>v.length>=3&&!stopWords.has(v)))}
 function semanticOverlap(a,b){const x=semanticTokens(a),y=semanticTokens(b);if(x.size<8||y.size<8)return 0;let n=0;for(const v of x)if(y.has(v))n++;return n/Math.min(x.size,y.size)}
 function numericCourtCheck(text,evidenceText){const bad=unsupportedNumericTokens({headline_ne:String(text||''),summary_ne:'',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},evidenceText||'');if(bad.length)throw new Error('COURT_UNSUPPORTED_NUMERIC:'+bad.slice(0,6).join(','))}
 
