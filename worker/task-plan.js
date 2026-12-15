@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Host-owned task-plan metadata. It grants no tool, network, provider or truth authority.
 const ID=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 function fail(code){const e=new Error('task plan refused ('+code+')');e.code=code;throw e}

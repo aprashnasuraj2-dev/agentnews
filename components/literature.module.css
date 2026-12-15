@@ -63,3 +63,6 @@
 @media(prefers-reduced-motion:reduce){.line{animation:none!important;transition:none!important;transform:none!important}}
 
 .contentLanguage{font-size:.88rem;color:var(--muted);line-height:1.7}
+
+@keyframes verse-reveal{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.line{animation:none!important}}

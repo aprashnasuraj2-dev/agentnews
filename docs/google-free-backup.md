@@ -1,0 +1,18 @@
+# Google AI Studio free backup
+## Activation gate
+The Worker already uses secret name `google`. Do not expose or copy its value. Set `GOOGLE_FREE_PROJECT_CONFIRMED=true` ONLY after verifying the key belongs to a billing-disabled Gemini Developer API Free-tier project in https://aistudio.google.com/api-keys and https://aistudio.google.com/rate-limit. The model catalog API does not reveal the billing tier or remaining quota. Local limits are operational ceilings, not Google's promised quota. Never attach billing solely to fix an exhausted quota. Free-tier content may be used to improve Google products; send public-source newsroom content only.
+
+## Models
+Live OpenAI-compatible /models discovery reuses existing six-hour catalog refresh. As of 2026-12-15 Google pricing lists free standard input/output for gemini-3.5-flash-lite, gemini-3.8-flash and gemini-4-hydrogen. Unknown, paid-only, preview, image, audio and embedding models remain ineligible. Re-review the official pricing allowlist as models retire. Catalog discovery is not a generation test; the scheduler probes at most one eligible model per refresh, with daily per-model fences, exact OK response, and qualification expiry. No Google Search grounding or paid caching is enabled. See https://ai.google.dev/gemini-api/docs/pricing and https://ai.google.dev/gemini-api/docs/openai.
+
+## Quotas
+Provider caps: 3 RPM, 24 requests/Pacific day, 24,000 tokens/min, 120,000 total tokens/day. Each Google model defaults to 2 RPM, 8 RPD, 18,000 TPM, 60,000 TPD. Reserve 5 provider requests and 24,000 tokens for poem, prediction, debate and satire, plus one request per model. All caller keys in the same project share real Google quotas. Do not rotate keys to evade limits. Set these caps below actual AI Studio rate limits; reduce if necessary. Daily reset follows America/Los_Angeles DST. Exact reported usage is charged, or conservative UTF-8 estimate when usage is absent. Ambiguous failures reserve/charge estimates; 429 retry metadata and recognized daily quota violations trigger cooldown. Lower learned limits never raise configured ceilings. No independent extra cron.
+
+## Routing
+Preserve NVIDIA/Groq and other qualified free routes first. The diversified scan considers one route per provider before extra models; admission refusals do not consume dispatch attempts. A request actually sent is not blindly retried (preserves existing one-dispatch and daily-fence semantics). Future jobs switch to other available models; if every eligible route is unavailable, do not fabricate content. Google chat requests use low reasoning effort and no paid built-in tools. Oversized context is refused instead of undercounted. Google model discovery alone must not qualify models. Actual live entitlement and generation success remain unverified until free project activation and a bounded probe.
+
+## Release
+Run CI and verify deployed catalog, qualification and quota behavior in staging. The source gate is intentionally false by default. Deployment is not part of this branch's commit. No D1 migration is required. The unified resilient newsroom incorporates this integration and the accountability features. Do not separately deploy the superseded backup branch.
+
+## Unified release update
+A previously passed model qualification is retained across its health-refresh timestamp; scheduled maintenance and actual provider failures govern availability. The `expires_at` field is a health-refresh marker, not a credential expiry. Catalog discovery does not establish billing status. The configured Google secret is preserved; generation is gated by free-project confirmation.

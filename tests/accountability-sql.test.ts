@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import test from 'node:test';
+test('accountability migration supports deduplication, deadline checks and immutable corrections',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('PRAGMA foreign_keys=ON; CREATE TABLE stories(id TEXT PRIMARY KEY); CREATE TABLE raw_articles(cluster_key TEXT,published_at INTEGER);');
+ const sql=readFileSync('worker/migrations/0010_accountability.sql','utf8');
+ db.exec(sql);db.exec(sql);
+ const day='2026-12-15',deadline='2026-12-16';
+ const payload=JSON.stringify({deadline,forecast_ne:'test'});
+ const insert=db.prepare("INSERT OR IGNORE INTO accountability_daily(kind,day,state,payload_json,created_at,published_at) VALUES('prediction',?,'published',?,1,1)");
+ assert.equal(insert.run(day,payload).changes,1);
+ assert.equal(insert.run(day,payload).changes,0);
+ const resolve=db.prepare("INSERT INTO prediction_outcomes(day,revision,result,method,evidence_url,explanation_ne,resolved_at) VALUES(?,?,?,?,'https://example.com/report','proof',?)");
+ assert.throws(()=>resolve.run(day,1,'correct','ai_archive_assessed',Date.parse('2026-12-16T18:14:59Z')/1000));
+ assert.equal(resolve.run(day,1,'correct','ai_archive_assessed',Date.parse('2026-12-16T18:15:00Z')/1000).changes,1);
+ assert.throws(()=>resolve.run(day,2,'incorrect','ai_archive_assessed',Date.parse('2026-12-17T00:00:00Z')/1000));
+ assert.equal(resolve.run(day,2,'incorrect','editorial',Date.parse('2026-12-17T00:00:00Z')/1000).changes,1);
+ assert.equal(db.prepare('SELECT result FROM prediction_outcome_latest WHERE day=?').get(day)?.result,'incorrect');
+ assert.throws(()=>db.exec("UPDATE prediction_outcomes SET result='void'"));
+ assert.throws(()=>db.exec("DELETE FROM accountability_daily"));
+ db.close();
+});

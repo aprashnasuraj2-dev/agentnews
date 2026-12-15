@@ -1,4 +1,3 @@
-/* eslint-disable */
 const entityMap={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
 export function decodeXml(value=''){
   return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/&(#x?[0-9a-f]+|[a-z]+);/gi,(_,e)=>{

@@ -20,3 +20,5 @@ test('editorial content stays Nepali in either interface locale',async()=>{
   }
   assert.equal(queryStories({search:'Open budgets'}).items[0].id,'story-01');
 });
+
+test('launch content covers all desks with source links and distinct provenance',async()=>{const {launchStories}=await import('../lib/api');assert.equal(launchStories.length,14);for(const category of categories){const row=launchStories.find(s=>s.category===category);assert.ok(row?.launch);assert.equal(row.demo,false);assert.ok(row.sources.length>0);assert.ok(row.sources.every(x=>x.url?.startsWith('https://')&&!x.demo));assert.ok(row.analysis.ne.length>100)}const page=await api.stories({category:'tech'});assert.equal(page.items[0].id,'launch-tech')});
