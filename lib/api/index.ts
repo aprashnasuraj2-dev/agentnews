@@ -1,29 +1,42 @@
-import {stories} from '../data/stories';
+import {stories as demoStories} from '../data/stories';
 import {outlets} from '../data/outlets';
-import {funItems} from '../data/fun';
 import {cartoons} from '../data/cartoons';
 import {sessions} from '../data/market';
 import {makeTimeline} from '../../engine/arena/timeline';
-import {text,type Page,type Query,type Story,type Outlet,type FunItem,type Cartoon,type AgentEvent,type Text} from '../types';
-export const endpoints={stories:'/api/stories',story:'/api/stories/:id',ticker:'/api/ticker',agents:'/api/agents/stream',fun:'/api/fun',cartoon:'/api/cartoon/today',archive:'/api/cartoon/archive',outlets:'/api/outlets'} as const;
-export type Ticker={market:{close:number;change:number};gold:number;silver:number;usd:number;fuel:number;weather:Text;headlines:Text[];demo:true};
-export interface NewsApi {stories(query?:Query,signal?:AbortSignal):Promise<Page<Story>>;story(id:string,signal?:AbortSignal):Promise<Story|null>;outlets(signal?:AbortSignal):Promise<Outlet[]>;ticker(signal?:AbortSignal):Promise<Ticker>;agentsStream(storyId:string,listener:(event:AgentEvent)=>void,signal?:AbortSignal):()=>void;fun(signal?:AbortSignal):Promise<FunItem[]>;cartoonToday(signal?:AbortSignal):Promise<Cartoon>;cartoonArchive(signal?:AbortSignal):Promise<Cartoon[]>}
-export function queryStories(q:Query={}):Page<Story>{
- const pageSize=Number.isFinite(q.pageSize)?Math.max(1,Math.min(100,Math.floor(q.pageSize!))):9;
- const term=q.search?.normalize('NFC').trim().toLocaleLowerCase();
- const list=stories.filter(s=>(!q.category||s.category===q.category)&&(!q.outlet||s.sources.some(x=>x.outletId===q.outlet))&&(q.maxFraming===undefined||s.framing<=q.maxFraming)&&(!q.days||Date.parse(s.date)>=Date.parse(stories[0].date)-q.days*86400000)&&(!term||[s.headline,s.summary,s.analysis,...s.entities].some(x=>[x.ne,x.en].some(v=>v.normalize('NFC').toLocaleLowerCase().includes(term)))));
- list.sort((a,b)=>q.sort==='coverage'?b.sources.length-a.sources.length:q.sort==='controversy'?b.controversy-a.controversy:Date.parse(b.date)-Date.parse(a.date));
- const pages=Math.max(1,Math.ceil(list.length/pageSize)),page=Math.min(pages,Number.isFinite(q.page)?Math.max(1,Math.floor(q.page!)):1);
- return {items:list.slice((page-1)*pageSize,page*pageSize),total:list.length,page,pageSize,pages};
+import {text,editorialText,type Page,type Query,type Story,type Outlet,type FunItem,type Cartoon,type AgentEvent,type Text,type Category,type AgentId,type ClaimStatus} from '../types';
+
+export const endpoints={stories:'/api/stories',story:'/api/stories/:id',ticker:'/api/ticker',agents:'/api/agents/events',agentProfiles:'/api/agents/profiles',fun:'/api/fun',cartoon:'/api/cartoon/today',archive:'/api/cartoon/archive',outlets:'/api/outlets'} as const;
+export type Ticker={market:{close:number;change:number};gold:number;silver:number;usd:number;fuel:number;weather:Text;headlines:Text[];demo:boolean};
+type LiveSource={outlet_name?:string;headline_ne?:string;url?:string;published_at?:number;content_hash?:string};
+type LiveClaim={id?:string;text_ne?:string;status?:string;explanation_ne?:string;confidence?:number;evidence?:Array<{article_id?:string;url?:string}>};
+type LiveStory={id:string;slug?:string;headline_ne:string;summary_ne:string;analysis_ne:string;missing_ne:string;impact_ne:string;simple_ne?:string;entities_json?:string;category:string;confidence?:number;framing_score?:number;source_count?:number;published_at?:number;agent_version?:string;provider?:string;model?:string;sources?:LiveSource[];claims?:LiveClaim[]};
+type LiveEvent={id:number;agent_id?:string;stage?:string;message_ne:string;created_at?:number;provider?:string;model?:string};
+const knownCategories=new Set<string>(['national','international','tech','market','economy','employment','society','education','health','environment','tourism','sports','entertainment','opinion']);
+const knownAgents=new Set<string>(['sankalak','lekhak','vishleshak','tathya','aalochak','byangyakar','chitrakar','kavi','sampadak']);
+function category(value:string):Category{return knownCategories.has(value)?value as Category:'national'}
+function iso(sec?:number){return sec?new Date(sec*1000).toISOString():new Date().toISOString()}
+function status(value?:string):ClaimStatus{return value==='supported'?'verified':value==='disputed'?'disputed':value==='opinion'?'opinion':'unverified'}
+function parseEntities(raw?:string){try{const x=JSON.parse(raw||'[]');return Array.isArray(x)?x.filter(v=>typeof v==='string').slice(0,8):[]}catch{return []}}
+function placeholderSources(s:LiveStory):Story['sources']{return Array.from({length:Math.max(1,Number(s.source_count)||1)},(_,i)=>({id:s.id+'-source-'+i,outletId:'source-'+i,outletName:'स्रोत '+(i+1),headline:editorialText(s.headline_ne),frame:editorialText('स्रोत सन्दर्भ'),publishedAt:iso(s.published_at),demo:false}))}
+export function mapLiveStory(s:LiveStory):Story{
+ const sources=s.sources?.length?s.sources.map((x,i)=>({id:s.id+'-source-'+i,outletId:'live-'+i,outletName:x.outlet_name||'स्रोत',headline:editorialText(x.headline_ne||s.headline_ne),frame:editorialText('मूल स्रोतको प्रकाशित शीर्षक'),publishedAt:iso(x.published_at||s.published_at),url:x.url,demo:false})):placeholderSources(s);
+ const claims=(s.claims||[]).map((c,i)=>({id:c.id||s.id+'-claim-'+i,text:editorialText(c.text_ne||''),status:status(c.status),explanation:editorialText(c.explanation_ne||'प्रमाणको सीमा खुलाइएको छ।'),sourceIds:(c.evidence||[]).map(e=>e.article_id||'').filter(Boolean)}));
+ const entities=parseEntities(s.entities_json).map(v=>editorialText(v));
+ const length=(s.summary_ne?.length||0)+(s.analysis_ne?.length||0)+(s.impact_ne?.length||0);
+ return {id:s.id,slug:s.slug,category:category(s.category),headline:editorialText(s.headline_ne),summary:editorialText(s.summary_ne),analysis:editorialText(s.analysis_ne),missing:editorialText(s.missing_ne),impact:editorialText(s.impact_ne),simple:editorialText(s.simple_ne||s.summary_ne),date:iso(s.published_at),readMinutes:Math.max(2,Math.min(8,Math.ceil(length/650))),framing:Number(s.framing_score)||0,confidence:Number(s.confidence)||0,sourcing:Math.min(100,sources.length*28),controversy:Math.min(100,Math.round((Number(s.framing_score)||0)*.8+(claims.filter(c=>c.status==='disputed').length*12))),claims,sources,entities,demo:false,agentVersion:s.agent_version,provider:s.provider,model:s.model};
 }
-function delay(signal?:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{if(signal?.aborted){reject(new DOMException('Aborted','AbortError'));return}const abort=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'))};const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},120);signal?.addEventListener('abort',abort,{once:true})})}
+async function json<T>(url:string,signal?:AbortSignal):Promise<T>{const r=await fetch(url,{headers:{accept:'application/json'},signal});if(!r.ok)throw new Error(r.status===404?'Not found':'Backend request failed ('+r.status+')');return r.json() as Promise<T>}
+export interface NewsApi {stories(query?:Query,signal?:AbortSignal):Promise<Page<Story>>;story(id:string,signal?:AbortSignal):Promise<Story|null>;outlets(signal?:AbortSignal):Promise<Outlet[]>;ticker(signal?:AbortSignal):Promise<Ticker>;agentEvents(storyId:string,signal?:AbortSignal):Promise<AgentEvent[]>;agentsStream(storyId:string,listener:(event:AgentEvent)=>void,signal?:AbortSignal):()=>void;fun(signal?:AbortSignal):Promise<FunItem[]>;cartoonToday(signal?:AbortSignal):Promise<Cartoon>;cartoonArchive(signal?:AbortSignal):Promise<Cartoon[]>}
+export function queryStories(q:Query={}):Page<Story>{const pageSize=Number.isFinite(q.pageSize)?Math.max(1,Math.min(100,Math.floor(q.pageSize!))):9;const term=q.search?.normalize('NFC').trim().toLocaleLowerCase();const list=demoStories.filter(s=>(!q.category||s.category===q.category)&&(!q.outlet||s.sources.some(x=>x.outletId===q.outlet))&&(q.maxFraming===undefined||s.framing<=q.maxFraming)&&(!q.days||Date.parse(s.date)>=Date.parse(demoStories[0].date)-q.days*86400000)&&(!term||[s.headline,s.summary,s.analysis,...s.entities].some(x=>[x.ne,x.en].some(v=>v.normalize('NFC').toLocaleLowerCase().includes(term)))));list.sort((a,b)=>q.sort==='coverage'?b.sources.length-a.sources.length:q.sort==='controversy'?b.controversy-a.controversy:Date.parse(b.date)-Date.parse(a.date));const pages=Math.max(1,Math.ceil(list.length/pageSize)),page=Math.min(pages,Number.isFinite(q.page)?Math.max(1,Math.floor(q.page!)):1);return {items:list.slice((page-1)*pageSize,page*pageSize),total:list.length,page,pageSize,pages}}
+function eventKind(stage=''):AgentEvent['kind']{if(/collect|context/.test(stage))return'collect';if(/write/.test(stage))return'write';if(/verify|fact/.test(stage))return'verify';if(/crit/.test(stage))return'critique';if(/satire/.test(stage))return'satire';if(/draw|art/.test(stage))return'draw';if(/poem/.test(stage))return'poem';if(/publish|receipt|hold/.test(stage))return'publish';return'cluster'}
+function mapEvents(rows:LiveEvent[]):AgentEvent[]{return rows.map((e,i)=>({id:e.id,at:2500+i*4500,agent:(knownAgents.has(e.agent_id||'')?e.agent_id:'sampadak') as AgentId,message:editorialText(e.message_ne),kind:eventKind(e.stage),demo:false,stage:e.stage,provider:e.provider,model:e.model}))}
 export const api:NewsApi={
- async stories(q,signal){await delay(signal);return queryStories(q)},
- async story(id,signal){await delay(signal);return stories.find(s=>s.id===id)??null},
- async outlets(signal){await delay(signal);return outlets.slice()},
- async ticker(signal){await delay(signal);const last=sessions.at(-1)!,previous=sessions.at(-2)!;return {market:{close:last.close,change:(last.close/previous.close-1)*100},gold:200000,silver:2500,usd:140,fuel:160,weather:text('काठमाडौं १८°C','Kathmandu 18°C'),headlines:stories.slice(0,4).map(s=>s.headline),demo:true}},
- agentsStream(storyId,listener,signal){const story=stories.find(s=>s.id===storyId);if(!story||signal?.aborted)return()=>{};const timers=makeTimeline(story).map(e=>setTimeout(()=>{if(!signal?.aborted)listener(e)},e.at));const stop=()=>{timers.forEach(clearTimeout);signal?.removeEventListener('abort',stop)};signal?.addEventListener('abort',stop,{once:true});return stop},
- async fun(signal){await delay(signal);return funItems.slice()},
- async cartoonToday(signal){await delay(signal);return cartoons[0]},
- async cartoonArchive(signal){await delay(signal);return cartoons.slice(1)}
+ async stories(q={},signal){const p=new URLSearchParams();for(const [k,v] of Object.entries(q))if(v!==undefined&&v!=='')p.set(k,String(v));const data=await json<{items:LiveStory[];total:number;page:number;pageSize:number;pages:number}>('/api/stories?'+p,signal);return {items:data.items.map(mapLiveStory),total:data.total,page:data.page,pageSize:data.pageSize,pages:data.pages}},
+ async story(id,signal){try{const data=await json<{story:LiveStory}>('/api/stories/'+encodeURIComponent(id),signal);return mapLiveStory(data.story)}catch(e){if(e instanceof Error&&e.message==='Not found')return null;throw e}},
+ async outlets(){return outlets.slice()},
+ async ticker(signal){try{const p=await api.stories({pageSize:4},signal);const last=sessions.at(-1)!,previous=sessions.at(-2)!;return {market:{close:last.close,change:(last.close/previous.close-1)*100},gold:200000,silver:2500,usd:140,fuel:160,weather:text('काठमाडौं १८°C','Kathmandu 18°C'),headlines:p.items.map(s=>s.headline),demo:true}}catch{const last=sessions.at(-1)!,previous=sessions.at(-2)!;return {market:{close:last.close,change:(last.close/previous.close-1)*100},gold:200000,silver:2500,usd:140,fuel:160,weather:text('काठमाडौं १८°C','Kathmandu 18°C'),headlines:demoStories.slice(0,4).map(s=>s.headline),demo:true}}},
+ async agentEvents(storyId,signal){const data=await json<{items:LiveEvent[]}>('/api/agents/events?story='+encodeURIComponent(storyId),signal);return mapEvents(data.items)},
+ agentsStream(storyId,listener,signal){let stopped=false,seen=new Set<number>(),timer:ReturnType<typeof setTimeout>|undefined;const run=async()=>{if(stopped||signal?.aborted)return;try{for(const e of await api.agentEvents(storyId,signal))if(!seen.has(e.id)){seen.add(e.id);listener(e)}}catch{}if(!stopped&&!signal?.aborted)timer=setTimeout(run,3000)};void run();const stop=()=>{stopped=true;if(timer)clearTimeout(timer)};signal?.addEventListener('abort',stop,{once:true});return stop},
+ async fun(signal){try{const data=await json<{items:Array<{id:string;story_id:string;title_ne:string;body_ne:string;kind:string}>}>('/api/fun',signal);return data.items.map(x=>({id:x.id,storyId:x.story_id||'',format:'roast' as const,takes:{mild:editorialText(x.body_ne),medium:editorialText(x.body_ne),spicy:editorialText(x.body_ne)},demo:false}))}catch{return []}},
+ async cartoonToday(){return cartoons[0]},async cartoonArchive(){return cartoons.slice(1)}
 };
