@@ -6,6 +6,7 @@ import {releaseProbe,RELEASE_PROBE_ID,RELEASE_PROBE_KINDS} from './release-probe
 import {persistWork,pumpWork,executeWork,deferred} from './durable-work.js';
 import {runAccountability,checkForgotten,accountabilityResponse,publishAccountability} from './accountability.js';
 import {correctStory} from './corrections.js';
+import {searchPublisher,corroboratePublisher} from './source-diversity.js';
 import {parseFeed,canonicalizeUrl,titleKey,bestTitleCluster} from './rss.js';
 import {providerStatus} from './providers.js';
 import {refreshAllCatalogs,hasQualifiedRoute} from './control-plane.js';
@@ -44,7 +45,7 @@ function independenceKey(sourceId,author=''){
   return 'outlet:'+String(sourceId).replace(/-(ne|en)$/,'');
 }
 function feedAllowed(source){
-  try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&((source.id==='global-world-bbc'&&feed.hostname==='feeds.bbci.co.uk'&&home.hostname==='bbc.co.uk')||feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
+  try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&((['global-world-bbc','bbc-ne'].includes(source.id)&&feed.hostname==='feeds.bbci.co.uk'&&home.hostname==='bbc.co.uk')||feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
 }
 function cors(req,env){
   const canonical=env.PUBLIC_ORIGIN||'https://aalochak-ai.pages.dev',origin=req.headers.get('origin');const allowed=!origin||origin===canonical;
@@ -88,11 +89,14 @@ async function ingestSource(env,source,runId){
   if(!feedAllowed(source))throw new Error('feed origin refused for '+source.id);
   const headers={'user-agent':'AalochakBot/1.5 (+https://aalochak-ai.pages.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
   if(source.etag)headers['if-none-match']=source.etag;if(source.last_modified)headers['if-modified-since']=source.last_modified;
-  const res=await fetch(source.feed_url,{headers,signal:AbortSignal.timeout(12_000)});
+  let items=[],res=null;
+  if(source.kind==='search'){items=await searchPublisher(env,source)}else{
+  res=await fetch(source.feed_url,{headers,signal:AbortSignal.timeout(12_000)});
   if(res.status===304){await env.DB.prepare('UPDATE sources SET last_fetched_at=?2 WHERE id=?1').bind(source.id,nowSec()).run();await recordSourceSuccess(env,source.id);await event(env,runId,'सङ्कलक','collect','स्रोतमा नयाँ RSS सामग्री भेटिएन।',{source:source.id});return 0}
   if(!res.ok)throw new Error('feed '+source.id+' returned '+res.status);
-  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,6);
+  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000);items=parseFeed(body).slice(0,6);
   if(!items.length)throw new Error('feed '+source.id+' contained no parseable items ('+type+')');
+  }
   const recent=(await env.DB.prepare("SELECT r.id,r.source_id,r.title,r.author,r.cluster_key,r.published_at,r.fetched_at FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.source_id<>?1 AND r.fetched_at>?2 AND s.language=?3 AND s.enabled=1 ORDER BY r.fetched_at DESC LIMIT 60").bind(source.id,nowSec()-48*3600,source.language).all()).results;
   const ready=await hasQualifiedRoute(env,{requiresTools:env.AGENT_TOOLS_ENABLED==='true'});
   let inserted=0,queued=0,matched=0;
@@ -107,16 +111,16 @@ async function ingestSource(env,source,runId){
     await env.DB.prepare(`INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key)
       VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,status,key).run();
     await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(id,item.title,fetched).run();
-    inserted++;if(match)matched++;if(candidate){queued++;await enqueue(env,{type:'analyze',articleId:id});const admitted=await env.DB.prepare("SELECT 1 ok FROM newsroom_work WHERE id=?1 AND state IN ('waiting','leased')").bind('analysis:'+id).first();if(!admitted)await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(id).run()}
+    inserted++;if(match)matched++;if(candidate){queued++;await enqueue(env,{type:'analyze',articleId:id},independent?0:300);const admitted=await env.DB.prepare("SELECT 1 ok FROM newsroom_work WHERE id=?1 AND state IN ('waiting','leased')").bind('analysis:'+id).first();if(!admitted)await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(id).run()}
   }
-  await env.DB.prepare('UPDATE sources SET last_fetched_at=?2,etag=?3,last_modified=?4 WHERE id=?1').bind(source.id,nowSec(),res.headers.get('etag'),res.headers.get('last-modified')).run();
+  await env.DB.prepare('UPDATE sources SET last_fetched_at=?2,etag=?3,last_modified=?4 WHERE id=?1').bind(source.id,nowSec(),res?.headers.get('etag')||null,res?.headers.get('last-modified')||null).run();
   await recordSourceSuccess(env,source.id);
   await event(env,runId,'सङ्कलक','collect','RSS metadata सङ्कलन र cross-outlet clustering पूरा भयो।',{source:source.id,items:items.length,inserted,matched,queuedForAnalysis:queued,inferenceReady:ready});
   return inserted;
 }
 async function handleIngest(env,job){
   const runId=await startRun(env,'ingest','queue',job);try{
-    const now=nowSec(),rows=job.sourceId?(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.id=?1 AND s.enabled=1 AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?2)").bind(job.sourceId,now).all()).results:(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1 AND (s.last_fetched_at IS NULL OR s.last_fetched_at<=?1-(s.fetch_interval_min*60)) AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?1) ORDER BY COALESCE(s.last_fetched_at,0) ASC LIMIT 2").bind(now).all()).results;
+    const now=nowSec(),rows=job.sourceId?(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.id=?1 AND s.enabled=1 AND s.kind<>'discovery' AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?2)").bind(job.sourceId,now).all()).results:(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1 AND s.kind<>'discovery' AND (s.last_fetched_at IS NULL OR s.last_fetched_at<=?1-(s.fetch_interval_min*60)) AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?1) ORDER BY COALESCE(s.last_fetched_at,0) ASC LIMIT 2").bind(now).all()).results;
     let total=0,failures=0;for(const source of rows){try{total+=await ingestSource(env,source,runId)}catch(e){failures++;const health=await recordSourceFailure(env,source.id,e);await event(env,runId,'सङ्कलक','error','स्रोत सङ्कलन असफल भयो; backoff लागू गरियो।',{source:source.id,error:String(e?.message||e).slice(0,300),health})}}
     await finishRun(env,runId,rows.length&&failures===rows.length?'failed':'succeeded',{error:rows.length&&failures===rows.length?'all selected sources failed':null});return total;
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
@@ -127,6 +131,9 @@ async function handleAnalyze(env,job){
     const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||['analyzed','ignored','error'].includes(article.status)){await finishRun(env,runId,'skipped');return}
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');if(!source.enabled||!inSourceDesk(source,{title:article.title,url:article.url})){await finishRun(env,runId,'skipped',{error:'outside_active_news_desk'});return;}
+    // Try one independently published article before the existing one-call writer; never promote a search snippet.
+    const hasOther=await env.DB.prepare("SELECT 1 ok FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND r.source_id<>?2 AND s.language=?3 AND s.enabled=1 LIMIT 1").bind(article.cluster_key,source.id,source.language).first();
+    if(!hasOther){try{const extra=await corroboratePublisher(env,article,source);if(extra){const {source:other,item}=extra,canonical=item.url,hash=await sha256(other.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet),id='article_'+hash.slice(0,24);if(independenceKey(other.id,item.author)!==independenceKey(source.id,article.author)&&item.snippet!==article.snippet)await env.DB.prepare("INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key) VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,'new',?10)").bind(id,other.id,canonical,item.title,item.author||null,Math.floor(item.publishedAt),nowSec(),item.snippet,hash,article.cluster_key).run()}}catch(e){console.warn('corroboration_unavailable',String(e?.message||e).slice(0,120))}}
     const related=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key,source.language).all()).results;
     const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size;
     if(!sourceCount){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'no source evidence'});return}
