@@ -5,7 +5,7 @@
 
 import {googleModelId,googleFreeModel,googleModelPriority,googleEnabled,quotaDay,nextGoogleReset,googleLimits,criticalPurpose,googleErrorQuota,googleRetryMs} from './google-policy.js';
 const MINUTE=60_000,HOUR=60*MINUTE,DAY=24*HOUR;
-const LEASE_MAX_AGE_MS=10*MINUTE;
+const LEASE_MAX_AGE_MS=14*MINUTE;
 const CATALOG_DEFAULT_TTL_MS=6*HOUR;
 const MODEL_ID=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/;
 
@@ -117,8 +117,9 @@ export async function exactRoute(env,platform,model){
   return {...r,base:d.base,secret:d.secret,extraHeaders:d.extraHeaders||null,providerRpm:platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d.rpm,providerHourCap:d.hourly||null,maxConcurrent:d.maxConcurrent||1,activeMinutes:platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d.activeMinutes||60),...(platform==='google'?googleLimits(env,r):{})};
 }
 export async function routeCandidates(env,{requiresTools=false,max=12}={}){
-  let rows=await readRoutes(env,requiresTools);
-  if(!rows.length){await refreshAllCatalogs(env);rows=await readRoutes(env,requiresTools);}
+  const rows=await readRoutes(env,requiresTools);
+  // Catalog refresh is scheduled separately, never on every failed inference.
+  if(!rows.length)return [];
   const groups=new Map();for(const row of rows){if(!groups.has(row.platform))groups.set(row.platform,[]);groups.get(row.platform).push(row)}
   // Consider the best model from every provider before additional models of one provider.
   const diversified=[];while(groups.size){for(const [name,group] of groups){diversified.push(group.shift());if(!group.length)groups.delete(name)}}
@@ -171,7 +172,7 @@ export async function markRouteSuccess(env,route,usage,status=200,latencyMs=0){
   await env.DB.batch([
     env.DB.prepare("UPDATE provider_models SET verification_basis='inference_verified',failure_count=0,last_success_at=?3 WHERE platform=?1 AND model_id=?2").bind(route.platform,route.model_id,now),
     env.DB.prepare("DELETE FROM provider_cooldowns WHERE platform=?1 AND model_id=?2 AND source='heuristic'").bind(route.platform,route.model_id),
-    env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,prompt_tokens,completion_tokens,failures,last_status,last_latency_ms) VALUES(?1,?2,1,?3,?4,0,?5,?6) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,prompt_tokens=prompt_tokens+excluded.prompt_tokens,completion_tokens=completion_tokens+excluded.completion_tokens,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,Math.floor(start/1000),prompt,completion,status,latencyMs)
+    env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,prompt_tokens,completion_tokens,failures,last_status,last_latency_ms) VALUES(?1,?2,1,?3,?4,0,?5,?6) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,prompt_tokens=prompt_tokens+excluded.prompt_tokens,completion_tokens=completion_tokens+excluded.completion_tokens,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,start,prompt,completion,status,latencyMs)
   ]);
 }
 export async function markRouteFailureUsage(env,route,status=599,latencyMs=0){

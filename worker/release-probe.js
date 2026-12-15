@@ -15,6 +15,6 @@ export async function releaseProbe(env,kind){
  if(kind==='poem')return createPoem(scoped,[story],day);
  if(kind==='satire')return createSatire(scoped,launch.items[0]);
  if(kind!=='prediction'&&kind!=='debate')throw new Error('invalid release probe');
- const r=await runAgent(scoped,{messages:[{role:'system',content:accountabilitySystem(kind)+' केवल JSON। परीक्षण सामग्री सार्वजनिक नगर्नुहोस्।'},{role:'user',content:JSON.stringify({day,story,sources,notice:'Public launch reference for format validation only; no publication'})}],temperature:.3,maxTokens:kind==='debate'?4200:2000,purpose:kind,validate:raw=>validateAccountability(kind,parseJsonObject(raw),day,sources.map(v=>v.article_id)),limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:24000,maxOutputChars:18000,timeoutMs:120000}});
+ const r=await runAgent(scoped,{messages:[{role:'system',content:accountabilitySystem(kind)+' केवल JSON। परीक्षण सामग्री सार्वजनिक नगर्नुहोस्।'},{role:'user',content:JSON.stringify({day,story,sources,notice:'Public launch reference for format validation only; no publication'})}],temperature:.3,maxTokens:kind==='debate'?4200:2000,purpose:kind,validate:raw=>validateAccountability(kind,parseJsonObject(raw),day,sources.map(v=>v.article_id)),limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:24000,maxOutputChars:18000,timeoutMs:360000}});
  return {...validateAccountability(kind,parseJsonObject(r.text),day,sources.map(v=>v.article_id)),_route:r.route,_receipt:r.receipt};
 }

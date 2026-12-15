@@ -1,7 +1,7 @@
 import {infer} from './providers.js';
 
 const DEFAULTS=Object.freeze({maxModelCalls:4,maxToolCalls:6,maxTotalCalls:8,maxSteps:4,maxContextBytes:48_000,maxOutputChars:12_000,timeoutMs:75_000});
-const MAXIMA=Object.freeze({maxModelCalls:10,maxToolCalls:12,maxTotalCalls:16,maxSteps:8,maxContextBytes:96_000,maxOutputChars:24_000,timeoutMs:120_000});
+const MAXIMA=Object.freeze({maxModelCalls:10,maxToolCalls:12,maxTotalCalls:16,maxSteps:8,maxContextBytes:96_000,maxOutputChars:24_000,timeoutMs:420_000});
 const enc=new TextEncoder();
 function int(v,d,max){const n=Number(v);return Number.isSafeInteger(n)&&n>=1&&n<=max?n:d}
 function limits(raw={}){

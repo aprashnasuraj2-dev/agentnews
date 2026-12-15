@@ -103,7 +103,7 @@ async function handleIngest(env,job){
     const now=nowSec(),rows=job.sourceId?(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.id=?1 AND s.enabled=1 AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?2)").bind(job.sourceId,now).all()).results:(await env.DB.prepare("SELECT s.* FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1 AND (s.last_fetched_at IS NULL OR s.last_fetched_at<=?1-(s.fetch_interval_min*60)) AND (h.next_attempt_at IS NULL OR h.next_attempt_at<=?1) ORDER BY COALESCE(s.last_fetched_at,0) ASC LIMIT 6").bind(now).all()).results;
     let total=0,failures=0;for(const source of rows){try{total+=await ingestSource(env,source,runId)}catch(e){failures++;const health=await recordSourceFailure(env,source.id,e);await event(env,runId,'सङ्कलक','error','स्रोत सङ्कलन असफल भयो; backoff लागू गरियो।',{source:source.id,error:String(e?.message||e).slice(0,300),health})}}
     await finishRun(env,runId,rows.length&&failures===rows.length?'failed':'succeeded',{error:rows.length&&failures===rows.length?'all selected sources failed':null});return total;
-  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
 }
 async function handleAnalyze(env,job){
   const runId=await startRun(env,'analyze','queue',job);let operationKey=null;
@@ -136,7 +136,7 @@ async function handleAnalyze(env,job){
     const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:NEWS_PLAN,subjectId:article.id,artifactId:id,status,route:x._route,execution:x._receipt,sourceHashes:related.map(r=>r.content_hash)});
     await event(env,runId,'सम्पादक','receipt','प्रकाशन निर्णयको सामग्री-रहित execution receipt सील गरियो।',{receiptPin:receipt.receiptPin});
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});if(publishable){await env.DB.prepare("UPDATE stories SET status='published',published_at=?2 WHERE id=?1").bind(id,published).run();await enqueue(env,{type:'story_snapshot',id})}
-  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});if(e?.code!=='NEWSROOM_DEFER')await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});if(e?.code!=='NEWSROOM_DEFER')await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
 }
 async function handlePoem(env,job){
   const date=job.date||nptDate(),key='poem:'+date;if(!(await lock(env,key,900))){if(env.__work)throw deferred('poem_lock_busy',900);return;}
@@ -155,7 +155,7 @@ async function handlePoem(env,job){
     await event(env,runId,'सम्पादक','publish','आजको मौलिक एआई कविता प्रकाशित भयो।',{poemId:id,date});
     await completeInvocation(env,operationKey);await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:POEM_PLAN,subjectId:date,artifactId:id,status:'published',route:x._route,execution:x._receipt,sourceHashes:[]});
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});await publishPoemSnapshots(env,id);
-  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}finally{await unlock(env,key)}
+  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}finally{await unlock(env,key)}
 }
 async function handleSatire(env,job){
   const runId=await startRun(env,'satire','queue',job);let operationKey=null;
@@ -171,7 +171,7 @@ async function handleSatire(env,job){
     await env.DB.prepare(`INSERT INTO creative_items(id,kind,story_id,title_ne,body_ne,metadata_json,status,published_at,provider,model,agent_version) VALUES(?1,'satire',?2,?3,?4,?5,'published',?6,?7,?8,?9)`).bind(id,story.id,x.title_ne,x.body_ne,JSON.stringify({tone:x.tone||'dry'}),nowSec(),x._route.provider,x._route.model,AGENT_VERSION).run();
     await completeInvocation(env,operationKey);await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:SATIRE_PLAN,subjectId:story.id,artifactId:id,status:'published',route:x._route,execution:x._receipt,sourceHashes:[]});
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});await publishFunSnapshot(env);
-  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
 }
 async function handleCleanup(env){
   const runId=await startRun(env,'cleanup','scheduled');try{
@@ -184,7 +184,7 @@ async function handleCleanup(env){
     await rebuildPublicSnapshots(env,{full:false});for(const kind of ['forgotten','prediction','debate'])await publishAccountability(env,kind);
     await event(env,runId,'सम्पादक','cleanup','पुरानो अस्थायी सामग्री हटाइयो; प्रकाशित सामग्री र कविता स्थायी राखियो; सार्वजनिक index snapshot मर्मत गरियो।',{clearedRaw:cleared,discardedRaw:discarded,deletedRuns:deleted});
     await finishRun(env,runId,'succeeded');
-  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
 }
 async function handleQualification(env,job){
   const runId=await startRun(env,'qualify_route','manual',job);try{
@@ -195,9 +195,9 @@ async function handleQualification(env,job){
       for(let n=0;n<pending.length;n++)await enqueue(env,{type:'analyze',articleId:pending[n].id},n*15);
     }
     return result;
-  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
 }
-async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env),maintenance=await maintainFreeRoutes(env,{runId}),google=await qualifyGoogleBackup(env,{runId});await event(env,runId,'राउटर','catalog','प्रदायक model catalog refresh र सीमित Google backup qualification सम्पन्न।',{result,maintenance,google});await finishRun(env,runId,'succeeded',{requests:(maintenance.calls||0)+(google.calls||0)})}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
+async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env),maintenance=await maintainFreeRoutes(env,{runId}),google=await qualifyGoogleBackup(env,{runId});await event(env,runId,'राउटर','catalog','प्रदायक model catalog refresh र सीमित Google backup qualification सम्पन्न।',{result,maintenance,google});await finishRun(env,runId,'succeeded',{requests:(maintenance.calls||0)+(google.calls||0)})}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function handleTick(env,job){
   const d=new Date(job.scheduledAt||Date.now()),m=d.getUTCMinutes(),h=d.getUTCHours();
   if(m%10===0)await enqueue(env,{type:'ingest'});
@@ -209,14 +209,15 @@ async function handleTick(env,job){
   if(m===0){const day=nptDate(job.scheduledAt||Date.now());for(const body of [{type:'poem',date:day},{type:'accountability',kind:'prediction',day},{type:'accountability',kind:'debate',day},{type:'forgotten_check',day},{type:'satire',day}])await enqueue(env,body);const backlog=(await env.DB.prepare("SELECT id FROM raw_articles WHERE status='queued' AND fetched_at>=?1 ORDER BY fetched_at DESC LIMIT 3").bind(nowSec()-7*86400).all()).results;for(const article of backlog)await enqueue(env,{type:'analyze',articleId:article.id});}
   await pumpWork(env);
 }
-async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
+async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function handleReleaseProbe(env,job){
+ if(!env.__work){await persistWork(env,job);return pumpWork(env)}
  if(job.release!==RELEASE_PROBE_ID||!RELEASE_PROBE_KINDS.includes(job.kind))return;
  const runId=await startRun(env,'release_probe_'+job.kind,'release-probe',{release:job.release,kind:job.kind}),operationKey='release-probe:'+job.release+':'+job.kind;
- if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified route'});return}
+ if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified route'});throw deferred('no_qualified_route',3600)}
  if(!await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION})){await finishRun(env,runId,'skipped',{error:'already attempted'});return}
- try{const x=await releaseProbe(env,job.kind);await completeInvocation(env,operationKey);await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:1});}
- catch(e){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,300)});}
+ try{const x=await releaseProbe(env,job.kind);await completeInvocation(env,operationKey);await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:env.__trace?.length||1});}
+ catch(e){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,e?.code==='NEWSROOM_DEFER'?'skipped':'failed',{error:String(e?.message||e).slice(0,300),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e;}
 }
 async function consume(env,job){switch(job.type){case'release_probe':return handleReleaseProbe(env,job);case'durable_work':return executeWork(env,job,consume);case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return checkForgotten(env,job.day);case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['forgotten','prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){

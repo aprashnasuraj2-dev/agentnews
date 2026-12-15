@@ -7,6 +7,7 @@ export function workSpec(job,t=now()){
  const day=job.date||job.day||dayNpt(t*1000);
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)return null;
  switch(job.type){
+  case'release_probe':if(!['analysis','poem','satire','prediction','debate'].includes(job.kind)||!/^launch-[0-9-]+-v\d+$/.test(job.release||''))return null;return {id:'probe:'+job.release+':'+job.kind,priority:2,expires:t+2*DAY,payload:{type:'release_probe',release:job.release,kind:job.kind}};
   case'poem':return {id:'poem:'+day,priority:0,expires:dayEnd(day)+2*DAY,payload:{type:'poem',date:day}};
   case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?1:2,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
   case'forgotten_check':return {id:'forgotten:'+day,priority:3,expires:dayEnd(day),payload:{type:'forgotten_check',day}};
@@ -37,7 +38,7 @@ async function recover(env,t){
 export async function pumpWork(env){
  const t=now();await recover(env,t);
  await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',updated_at=?1 WHERE id IN (SELECT id FROM newsroom_work WHERE state='waiting' AND expires_at<=?1 LIMIT 20)").bind(t).run();
- const token=crypto.randomUUID(),row=await env.DB.prepare("UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY priority,due_at,created_at LIMIT 1) RETURNING id,payload_json").bind(token,t+600,t).first();
+ const token=crypto.randomUUID(),row=await env.DB.prepare("UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY priority,due_at,created_at LIMIT 1) RETURNING id,payload_json").bind(token,t+840,t).first();
  if(!row)return false;
  // If queue send fails, the persistent lease is recovered by a later Cron tick.
  await env.JOBS.send({type:'durable_work',id:row.id,token});return true;
@@ -75,6 +76,7 @@ export async function isResumable(env){
 export async function executeWork(env,message,consume){
  const w=await env.DB.prepare("SELECT * FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until>?3").bind(message.id,message.token,now()).first();if(!w)return;
  if(w.expires_at<=now()){await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',lease_token=NULL,lease_until=NULL,updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,now()).run();return;}
+ const claimed=await env.DB.prepare("UPDATE newsroom_work SET lease_until=?3,updated_at=?4 WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until>?4").bind(w.id,w.lease_token,now()+840,now()).run();if(!claimed.meta?.changes)return;
  const checkpoint=await env.DB.prepare('SELECT payload_json FROM newsroom_checkpoints WHERE work_id=?1').bind(w.id).first();
  const scoped={...env,__work:{id:w.id,token:w.lease_token,checkpoint:checkpoint?JSON.parse(checkpoint.payload_json):null},__trace:[]};
  try{
