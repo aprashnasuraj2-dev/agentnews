@@ -11,6 +11,14 @@ const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
 const uid=(prefix='id')=>prefix+'_'+crypto.randomUUID().replaceAll('-','');
+async function cachedGet(request,ctx,ttl,produce){
+  if(request.method!=='GET'||typeof caches==='undefined')return produce();
+  const key=new Request(request.url,{method:'GET',headers:{accept:'application/json'}});
+  const hit=await caches.default.match(key);if(hit)return hit;
+  const response=await produce();if(!response.ok)return response;
+  const h=new Headers(response.headers);h.set('cache-control','public,max-age='+ttl+',s-maxage='+ttl);
+  const stored=new Response(response.body,{status:response.status,headers:h});ctx.waitUntil(caches.default.put(key,stored.clone()));return stored;
+}
 async function sha256(value){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function nptDate(ms=Date.now()){return new Date(ms+20_700_000).toISOString().slice(0,10)}
 function safeSlug(value){return value.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,72)||'story'}
@@ -163,13 +171,13 @@ export default{
     try{
       let response;
       if(path==='/api/health')response=await health(env,url.searchParams.get('deep')==='1');
-      else if(path==='/api/stories')response=await storyList(env,url);
-      else if(path.startsWith('/api/stories/'))response=await detail(env,decodeURIComponent(path.slice(13)));
-      else if(path==='/api/poem/today')response=await todayPoem(env);
-      else if(path==='/api/poem/archive')response=await poemArchive(env,url);
+      else if(path==='/api/stories')response=await cachedGet(request,ctx,120,()=>storyList(env,url));
+      else if(path.startsWith('/api/stories/'))response=await cachedGet(request,ctx,600,()=>detail(env,decodeURIComponent(path.slice(13))));
+      else if(path==='/api/poem/today')response=await cachedGet(request,ctx,900,()=>todayPoem(env));
+      else if(path==='/api/poem/archive')response=await cachedGet(request,ctx,900,()=>poemArchive(env,url));
       else if(path.startsWith('/api/poem/')){const id=decodeURIComponent(path.slice(10));const p=await env.DB.prepare("SELECT * FROM poems WHERE id=?1 AND status='published'").bind(id).first();response=p?j({ok:true,poem:{...p,lines:JSON.parse(p.lines_json),inspired_story_ids:JSON.parse(p.inspired_story_ids_json)}}):err('poem not found',404)}
-      else if(path==='/api/fun')response=j({ok:true,items:(await env.DB.prepare("SELECT * FROM creative_items WHERE status='published' ORDER BY published_at DESC LIMIT 20").all()).results});
-      else if(path==='/api/agents/events'){const rows=(await env.DB.prepare("SELECT e.*,r.job_type,r.state FROM agent_events e JOIN agent_runs r ON r.id=e.run_id ORDER BY e.id DESC LIMIT 100").all()).results;response=j({ok:true,items:rows.reverse()},200,{'cache-control':'public,max-age=5,s-maxage=10'})}
+      else if(path==='/api/fun')response=await cachedGet(request,ctx,300,async()=>j({ok:true,items:(await env.DB.prepare("SELECT * FROM creative_items WHERE status='published' ORDER BY published_at DESC LIMIT 20").all()).results}));
+      else if(path==='/api/agents/events')response=await cachedGet(request,ctx,5,async()=>{const rows=(await env.DB.prepare("SELECT e.*,r.job_type,r.state FROM agent_events e JOIN agent_runs r ON r.id=e.run_id ORDER BY e.id DESC LIMIT 100").all()).results;return j({ok:true,items:rows.reverse()},200,{'cache-control':'public,max-age=5,s-maxage=10'})})
       else response=err('not found',404);
       const h=new Headers(response.headers);for(const [k,v] of Object.entries(cors(request,env)))h.set(k,v);return new Response(response.body,{status:response.status,headers:h});
     }catch(e){console.error('request_error',String(e?.stack||e));return err('internal error',500)}
