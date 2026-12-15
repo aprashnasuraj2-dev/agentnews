@@ -1,5 +1,5 @@
 /* eslint-disable */
-import {deferred} from './durable-work.js';
+import {deferred,saveCheckpoint,isResumable} from './durable-work.js';
 import {searchDiscovery} from './research-tools.js';
 import {hasQualifiedRoute} from './control-plane.js';
 import {runAgent} from './tool-runtime.js';
@@ -90,6 +90,22 @@ export async function publishAccountability(env,kind){
  const items=rows.filter(r=>r.state==='published').map(({payload_json,evidence_json,run_id:_,...r})=>({...r,outcome_sources:evidence_json?JSON.parse(evidence_json):[],payload:JSON.parse(payload_json),resolution_status:r.result|| (kind==='prediction'?(JSON.parse(payload_json).deadline<today?'awaiting_evidence':'pending'):null)}));
  await put(env,kind,{ok:true,schema:'accountability/v1',kind,generated_at,day:today,daily:{state:current?.state||'waiting',published:current?.state==='published'?1:0,runs:current?.run_id?1:0,reason:current?.reason||null},items,stats:counts?{...counts,accuracy:accuracy(Number(counts.correct)||0,Number(counts.incorrect)||0)}:null});
 }
+async function publishValidated(env,c,ops){
+ const {kind,day,runId,operationKey,storyId,data,resolution,reviewDay,route,execution,sourceHashes}=c;
+ if(!KINDS.includes(kind)||day!==kathmanduDay()||operationKey!=='accountability:'+kind+':'+day)throw new Error('CHECKPOINT_SLOT_MISMATCH');
+ const existing=await env.DB.prepare("SELECT state,story_id,run_id FROM accountability_daily WHERE kind=?1 AND day=?2").bind(kind,day).first();
+ if(!existing||existing.story_id!==storyId||existing.run_id!==runId)throw new Error('CHECKPOINT_SUBJECT_MISMATCH');
+ if(existing.state==='published')return;
+ const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:VERSION,plan:plan(kind),subjectId:storyId,artifactId:kind+':'+day,status:'published',route,execution,sourceHashes});
+ const payload={...data,receipt_pin:receipt.receiptPin,provider:route.provider,model:route.model};
+ // A unique daily row and the immutable-publication trigger prevent duplicate public records.
+ const written=await env.DB.prepare("UPDATE accountability_daily SET state='published',payload_json=?3,published_at=?4,reason=NULL WHERE kind=?1 AND day=?2 AND state IN ('running','held')").bind(kind,day,JSON.stringify(payload),now()).run();
+ if(!written.meta?.changes)throw new Error('CHECKPOINT_PUBLICATION_REFUSED');
+ await completeInvocation(env,operationKey);
+ if(resolution&&reviewDay){try{await env.DB.prepare("INSERT OR IGNORE INTO prediction_outcomes(day,revision,result,method,evidence_url,evidence_json,explanation_ne,resolved_at) VALUES(?1,1,?2,'ai_archive_assessed',?3,?4,?5,?6)").bind(reviewDay,resolution.result,resolution.evidence[0].url,JSON.stringify(resolution.evidence),resolution.explanation_ne,now()).run()}catch(e){console.warn('outcome_admission_failed',String(e?.message||e).slice(0,200))}}
+ await ops.event(env,runId,'सम्पादक','publish','दैनिक सामग्री प्रकाशित भयो।',{receiptPin:receipt.receiptPin});
+ await ops.finishRun(env,runId,'succeeded',{provider:route.provider,model:route.model,requests:1});
+}
 export async function runAccountability(env,job,ops){
  const {kind,day}=job;
  if(!KINDS.includes(kind)||day!==kathmanduDay())return;
@@ -98,6 +114,7 @@ export async function runAccountability(env,job,ops){
  if(!claim.meta?.changes){const old=await env.DB.prepare('SELECT state FROM accountability_daily WHERE kind=?1 AND day=?2').bind(kind,day).first();if(!env.__work||!['running','held'].includes(old?.state)){await publishAccountability(env,kind);return}await env.DB.prepare("UPDATE accountability_daily SET state='running',reason=NULL WHERE kind=?1 AND day=?2 AND state IN ('running','held')").bind(kind,day).run()}
  let runId,operationKey;
  try{
+  if(env.__work?.checkpoint){const c=env.__work.checkpoint;runId=c.runId;operationKey=c.operationKey;if(c.kind!==kind||c.day!==day)throw new Error('CHECKPOINT_JOB_MISMATCH');await publishValidated(env,c,ops);return}
   const ctx=await selectStory(env,kind);
   if(!ctx||!(await hasQualifiedRoute(env))){const reason=ctx?'no_qualified_route':'insufficient_published_evidence';await env.DB.prepare("UPDATE accountability_daily SET state='held',reason=?3 WHERE kind=?1 AND day=?2").bind(kind,day,reason).run();if(env.__work)throw deferred(reason,3600);return}
   runId=await ops.startRun(env,kind,'queue',{day});operationKey='accountability:'+kind+':'+day;
@@ -111,16 +128,12 @@ export async function runAccountability(env,job,ops){
   const parsed=parseJsonObject(result.text),data=validateAccountability(kind,parsed,day,ctx.sources.map(s=>s.article_id));
   const resolution=kind==='prediction'?validateResolution(parsed.resolution,review):null;
   data.sources=ctx.sources.map(({article_id,outlet_name,headline_ne,url})=>({article_id,outlet_name,headline_ne,url}));
-  const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:VERSION,plan:plan(kind),subjectId:ctx.story.id,artifactId:kind+':'+day,status:'published',route:result.route,execution:result.receipt,sourceHashes:[...ctx.sources.map(s=>s.content_hash),...(resolution?.hashes||[])]});
-  data.receipt_pin=receipt.receiptPin; data.provider=result.route.provider;data.model=result.route.model;
-  await completeInvocation(env,operationKey);
-  await env.DB.prepare("UPDATE accountability_daily SET state='published',payload_json=?3,published_at=?4 WHERE kind=?1 AND day=?2").bind(kind,day,JSON.stringify(data),now()).run();
-  if(resolution&&review){try{await env.DB.prepare("INSERT OR IGNORE INTO prediction_outcomes(day,revision,result,method,evidence_url,evidence_json,explanation_ne,resolved_at) VALUES(?1,1,?2,'ai_archive_assessed',?3,?4,?5,?6)").bind(review.day,resolution.result,resolution.evidence[0].url,JSON.stringify(resolution.evidence),resolution.explanation_ne,now()).run()}catch(e){console.warn('outcome_admission_failed',String(e?.message||e).slice(0,200))}}
-  await ops.event(env,runId,'सम्पादक','publish','दैनिक सामग्री प्रकाशित भयो।',{receiptPin:receipt.receiptPin});
-  await ops.finishRun(env,runId,'succeeded',{provider:result.route.provider,model:result.route.model,requests:1});
+  const checkpoint={kind,day,runId,operationKey,storyId:ctx.story.id,data,resolution,reviewDay:review?.day||null,route:{provider:result.route.provider,model:result.route.model},execution:result.receipt,sourceHashes:[...ctx.sources.map(s=>s.content_hash),...(resolution?.hashes||[])]};
+  await saveCheckpoint(env,checkpoint);
+  await publishValidated(env,checkpoint,ops);
  }catch(e){
   if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});
-  const waiting=e?.code==='NEWSROOM_DEFER';await env.DB.prepare("UPDATE accountability_daily SET state=?3,reason=?4 WHERE kind=?1 AND day=?2 AND state='running'").bind(kind,day,waiting?'held':'failed',waiting?String(e.message).slice(0,100):'generation_or_validation_failed').run();
+  const waiting=e?.code==='NEWSROOM_DEFER'||await isResumable(env).catch(()=>false);await env.DB.prepare("UPDATE accountability_daily SET state=?3,reason=?4 WHERE kind=?1 AND day=?2 AND state='running'").bind(kind,day,waiting?'held':'failed',waiting?String(e.message).slice(0,100):'generation_or_validation_failed').run();
   if(runId)await ops.finishRun(env,runId,waiting?'skipped':'failed',{error:String(e?.message||e).slice(0,300)}).catch(()=>{});
   if(env.__work)throw e;
  }finally{await publishAccountability(env,kind)}
