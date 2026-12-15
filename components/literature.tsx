@@ -10,10 +10,11 @@ import {NepalArtwork} from './nepal-artwork';
 import {text as t,type Language} from '@/lib/types';
 import {stories} from '@/lib/data/stories';
 import {route,numeral,ui} from '@/lib/i18n';
-import {themes,moods,themeNames,moodNames,kaviGuardrails,poems,createPoemApi,kathmanduPoemDate,getNextPoem,poemReleaseTime,type Poem,type PoemMood,type PoemTheme,type ArchiveQuery} from '@/lib/literature';
+import {themes,moods,themeNames,moodNames,kaviGuardrails,poems,poemApi,launchPoem,kathmanduPoemDate,getNextPoem,poemReleaseTime,type Poem,type PoemMood,type PoemTheme,type ArchiveQuery} from '@/lib/literature';
 import styles from './literature.module.css';
 
 const serverDay='2026-12-15';
+const subscribeLocation=(notify:()=>void)=>{window.addEventListener('popstate',notify);return()=>window.removeEventListener('popstate',notify)};
 const subscribeClock=(notify:()=>void)=>{const timer=setInterval(notify,1000);return()=>clearInterval(timer)};
 const currentSecond=()=>Math.floor(Date.now()/1000)*1000;
 const currentDay=()=>kathmanduPoemDate();
@@ -26,23 +27,22 @@ function subscribeSaved(notify:()=>void){window.addEventListener('storage',notif
 function useCollection(){
   const snapshot=useSyncExternalStore(subscribeSaved,readSaved,()=>'[]');
   let ids:string[]=[];
-  try{const parsed:unknown=JSON.parse(snapshot);if(Array.isArray(parsed))ids=parsed.filter((x):x is string=>typeof x==='string'&&poems.some(p=>p.id===x))}catch{}
+  try{const parsed:unknown=JSON.parse(snapshot);if(Array.isArray(parsed))ids=parsed.filter((x):x is string=>typeof x==='string'&&x.length<=160)}catch{}
   function toggle(id:string){try{const next=ids.includes(id)?ids.filter(x=>x!==id):[id,...ids];localStorage.setItem(readKey,JSON.stringify(next));window.dispatchEvent(new Event(storageEvent));return true}catch{return false}}
   return {ids,toggle};
 }
 function useDay(){return useSyncExternalStore(subscribeClock,currentDay,()=>serverDay)}
-function dayClock(day:string){return ()=>Date.parse(day+'T12:00:00+05:45')}
 function formatDate(day:string,lang:Language,digits:boolean){
   return numeral(new Intl.DateTimeFormat(lang==='ne'?'ne-NP':'en-GB',{dateStyle:'long',timeZone:'Asia/Kathmandu',numberingSystem:'latn'}).format(new Date(day+'T12:00:00+05:45')),digits);
 }
 function MountainRule(){return <svg className={styles.mountains} viewBox="0 0 480 48" aria-hidden="true"><path d="M0 43L46 30 77 37 122 7 156 30 185 19 223 40 282 3 322 31 360 22 402 39 447 25 480 43M122 7L130 23 140 19 156 30M282 3L288 22 301 17 322 31" fill="none" stroke="currentColor" strokeWidth="1.2"/></svg>}
 function Attribution({poem}:{poem:Poem}){
   const {lang,t:tr,pref}=useEdition();
-  return <div className={styles.attribution}><span className={styles.demo}>DEMO DATA</span><span>{tr(t('एआईद्वारा रचित मौलिक कविता','AI-written original poem'))}</span><time dateTime={poem.date}>{formatDate(poem.date,lang,pref.neDigits)}</time></div>
+  return <div className={styles.attribution}><span className={styles.demo}>{poem.launch?'LAUNCH EDITION':poem.isDemo?'DEMO DATA':'PUBLISHED POEM'}</span><span>{tr(t('एआईद्वारा रचित मौलिक कविता','AI-written original poem'))}</span><time dateTime={poem.date}>{formatDate(poem.date,lang,pref.neDigits)}</time></div>
 }
 export function KaviPolicy(){
   const {t:tr}=useEdition();
-  return <section className={styles.policy}><h2>{tr(t('कवि एजेन्टको साहित्यिक आचारसंहिता','Kavi Agent literary guardrails'))}</h2><p>{tr(t('कवि एजेन्टले समाचारको तथ्य दोहोर्‍याउने होइन, त्यसका व्यापक मानवीय विषयबाट स्वतन्त्र कविता सिर्जना गर्ने उद्देश्य राख्छ। नमुनामा पहिल्यै रचिएका कविताको दैनिक प्रकाशन अनुकरण हुन्छ; प्रत्यक्ष एआई सिर्जना हुँदैन।','Kavi Agent is intended to create independent poetry inspired by broad human themes, not restate news facts. This demo schedules prewritten poems; no live inference takes place.'))}</p><ul>{kaviGuardrails.map(item=><li key={item.en}>{tr(item)}</li>)}</ul></section>
+  return <section className={styles.policy}><h2>{tr(t('कवि एजेन्टको साहित्यिक आचारसंहिता','Kavi Agent literary guardrails'))}</h2><p>{tr(t('कवि एजेन्टले समाचारको तथ्य दोहोर्‍याउने होइन, त्यसका व्यापक मानवीय विषयबाट स्वतन्त्र कविता सिर्जना गर्ने उद्देश्य राख्छ। प्रारम्भिक संस्करण र प्रत्यक्ष एजेन्ट प्रकाशन छुट्टाछुट्टै चिन्हित हुन्छन्।','Kavi Agent is intended to create independent poetry inspired by broad human themes, not restate news facts. Launch and agent-generated publications are labeled separately.'))}</p><ul>{kaviGuardrails.map(item=><li key={item.en}>{tr(item)}</li>)}</ul></section>
 }
 function Countdown(){
   const {t:tr,pref}=useEdition();
@@ -63,12 +63,12 @@ function Excerpt({poem}:{poem:Poem}){
 }
 function NoDailyPoem(){
   const {lang,t:tr}=useEdition();
-  return <div className="resource-state"><p>{tr(t('आजका लागि नयाँ नमुना कविता छैन।','No new demo poem is scheduled for today.'))}</p><Link className="outline" href={route(lang,'literature/archive')}>{tr(t('प्रकाशित कविता पढ्नुहोस्','Read published poems'))}</Link></div>
+  return <div className="resource-state"><p>{tr(t('आजका लागि नयाँ कविता उपलब्ध छैन।','No new poem available for today.'))}</p><Link className="outline" href={route(lang,'literature/archive')}>{tr(t('प्रकाशित कविता पढ्नुहोस्','Read published poems'))}</Link></div>
 }
 export function PoemHome(){
   const {t:tr}=useEdition();
   const day=useDay();
-  const load=useCallback((signal:AbortSignal)=>createPoemApi(dayClock(day)).today(signal),[day]);
+  const load=useCallback((signal:AbortSignal)=>poemApi.today(signal),[day]);
   const {state,retry}=useResource(load,emptyPoem);
   return <section><SectionHead title={t('साहित्य · आजको कविता','Literature · Poem of the day')} href="literature"/><div className={styles.homeCard}><NepalArtwork kind="literature-desk"/><MountainRule/>{state.status==='empty'?<NoDailyPoem/>:<ResourceView state={state} retry={retry}>{poem=>poem?<Excerpt poem={poem}/>:<NoDailyPoem/>}</ResourceView>}<Countdown/><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट · स्वतन्त्र साहित्यिक स्वर','Kavi Agent · an independent literary voice'))}</p></div></section>
 }
@@ -159,7 +159,7 @@ function Reader({poem,daily}:{poem:Poem;daily:boolean}){
   function close(){dialog.current?.close();setReading(false);opener.current?.focus()}
   function open(){if(!dialog.current)return;try{dialog.current.showModal();setReading(true)}catch{setReading(false)}}
   const related=stories.filter(s=>poem.inspiredByStoryIds.includes(s.id));
-  return <article className={styles.reader}><header className={styles.poemHeader}><NepalArtwork kind="literature-desk"/><MountainRule/><Attribution poem={poem}/><p className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</p><h1 id={heading} lang="ne">{poem.titleNe}</h1><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट v1.0 · पूर्वरचित नमुना','Kavi Agent v1.0 · prewritten demo'))}</p>{daily&&<Countdown/>}</header><div className={styles.toolbar}><span className={styles.contentLanguage}>{tr(t('कविताको भाषा','Poem language'))}: <strong lang="ne">नेपाली</strong></span><label className={styles.fontControl} htmlFor={slider}>{tr(t('अक्षरको आकार','Font size'))} · {numeral(size,pref.neDigits)}px<input id={slider} type="range" min={18} max={36} value={size} onChange={e=>setSize(Number(e.target.value))}/></label><div className="controls"><button ref={opener} className="outline" onClick={open} aria-expanded={reading}>{tr(t('पठन मोड','Reading mode'))}</button><button className="outline" onClick={()=>setReveal(n=>n+1)}>{tr(t('पङ्क्ति पुनः देखाउनुहोस्','Replay line reveal'))}</button></div></div><Verses poem={poem} size={size} reveal={reveal}/><dialog ref={dialog} className={styles.readingDialog} aria-label={tr(t('शान्त पठन मोड','Distraction-free reading mode'))} onCancel={e=>{e.preventDefault();close()}} onClose={()=>{setReading(false);opener.current?.focus()}}><div className={styles.dialogInner}><button className="outline" onClick={close}>{tr(t('पठन मोडबाट बाहिरिनुहोस्','Exit reading mode'))} · Esc</button><MountainRule/><Attribution poem={poem}/><h2 className={styles.readingTitle} lang="ne">{poem.titleNe}</h2>{reading&&<Verses poem={poem} size={size} reveal={0} animate={false}/>}</div></dialog><Listen key={poem.id} poem={poem}/><PoemActions poem={poem}/><section className={styles.note}><h2>{tr(t('यो कविता किन?','Why this poem?'))}</h2><p lang="ne">{poem.inspiration.ne}</p><p className="muted">{tr(t('प्रेरणाका काल्पनिक समाचार विषय','Related fictional news themes'))}</p><ul>{related.map(s=><li key={s.id}><Link href={route(lang,'story/'+s.id)}><span lang="ne">{s.headline.ne}</span> →</Link></li>)}</ul></section><details className={styles.note}><summary>{tr(t('कविको टिप्पणी · बिम्ब र प्रतीक','Poet’s note · imagery and symbolism'))}</summary><p lang="ne">{poem.poetNote.ne}</p></details><KaviPolicy/></article>
+  return <article className={styles.reader}><header className={styles.poemHeader}><NepalArtwork kind="literature-desk"/><MountainRule/><Attribution poem={poem}/><p className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</p><h1 id={heading} lang="ne">{poem.titleNe}</h1><p className={styles.kaviCredit}>{poem.agentVersion}</p>{daily&&<Countdown/>}</header><div className={styles.toolbar}><span className={styles.contentLanguage}>{tr(t('कविताको भाषा','Poem language'))}: <strong lang="ne">नेपाली</strong></span><label className={styles.fontControl} htmlFor={slider}>{tr(t('अक्षरको आकार','Font size'))} · {numeral(size,pref.neDigits)}px<input id={slider} type="range" min={18} max={36} value={size} onChange={e=>setSize(Number(e.target.value))}/></label><div className="controls"><button ref={opener} className="outline" onClick={open} aria-expanded={reading}>{tr(t('पठन मोड','Reading mode'))}</button><button className="outline" onClick={()=>setReveal(n=>n+1)}>{tr(t('पङ्क्ति पुनः देखाउनुहोस्','Replay line reveal'))}</button></div></div><Verses poem={poem} size={size} reveal={reveal}/><dialog ref={dialog} className={styles.readingDialog} aria-label={tr(t('शान्त पठन मोड','Distraction-free reading mode'))} onCancel={e=>{e.preventDefault();close()}} onClose={()=>{setReading(false);opener.current?.focus()}}><div className={styles.dialogInner}><button className="outline" onClick={close}>{tr(t('पठन मोडबाट बाहिरिनुहोस्','Exit reading mode'))} · Esc</button><MountainRule/><Attribution poem={poem}/><h2 className={styles.readingTitle} lang="ne">{poem.titleNe}</h2>{reading&&<Verses poem={poem} size={size} reveal={0} animate={false}/>}</div></dialog><Listen key={poem.id} poem={poem}/><PoemActions poem={poem}/><section className={styles.note}><h2>{tr(t('यो कविता किन?','Why this poem?'))}</h2><p lang="ne">{poem.inspiration.ne}</p><p className="muted">{tr(t('प्रेरणाका काल्पनिक समाचार विषय','Related fictional news themes'))}</p><ul>{related.map(s=><li key={s.id}><Link href={route(lang,'story/'+s.id)}><span lang="ne">{s.headline.ne}</span> →</Link></li>)}</ul></section><details className={styles.note}><summary>{tr(t('कविको टिप्पणी · बिम्ब र प्रतीक','Poet’s note · imagery and symbolism'))}</summary><p lang="ne">{poem.poetNote.ne}</p></details><KaviPolicy/></article>
 }
 function Calendar({day,selected,onSelect}:{day:string;selected:string;onSelect:(date:string)=>void}){
   const {lang,t:tr,pref}=useEdition();
@@ -168,7 +168,7 @@ function Calendar({day,selected,onSelect}:{day:string;selected:string;onSelect:(
   const first=new Date(Date.UTC(year,monthNumber-1,1));
   const days=new Date(Date.UTC(year,monthNumber,0)).getUTCDate();
   const slots=Array.from({length:Math.ceil((first.getUTCDay()+days)/7)*7},(_,i)=>i-first.getUTCDay()+1);
-  const available=new Set(poems.filter(p=>p.date<day).map(p=>p.date));
+  const available=new Set([launchPoem,...poems.filter(p=>p.date<day)].map(p=>p.date));
   const week=Array.from({length:7},(_,i)=>new Intl.DateTimeFormat(lang==='ne'?'ne-NP':'en-GB',{weekday:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2026,11,6+i))));
   function shift(n:number){setMonth(new Date(Date.UTC(year,monthNumber-1+n,1)).toISOString().slice(0,7))}
   return <section className={styles.calendar}><div className={styles.calendarHead}><button className="outline" onClick={()=>shift(-1)} aria-label={tr(t('अघिल्लो महिना','Previous month'))}>‹</button><h3>{numeral(new Intl.DateTimeFormat(lang==='ne'?'ne-NP':'en-GB',{month:'long',year:'numeric',timeZone:'UTC',numberingSystem:'latn'}).format(first),pref.neDigits)}</h3><button className="outline" onClick={()=>shift(1)} aria-label={tr(t('अर्को महिना','Next month'))}>›</button></div><table><caption className="sr-only">{tr(t('प्रकाशित कविताका मिति','Published poem dates'))}</caption><thead><tr>{week.map((w,i)=><th key={i} scope="col">{w}</th>)}</tr></thead><tbody>{Array.from({length:slots.length/7},(_,row)=><tr key={row}>{slots.slice(row*7,row*7+7).map((n,col)=>{if(n<1||n>days)return <td key={col}/>;const date=month+'-'+String(n).padStart(2,'0');return <td key={col}>{available.has(date)?<button className={styles.calendarDay} aria-pressed={selected===date} aria-label={formatDate(date,lang,pref.neDigits)} onClick={()=>onSelect(selected===date?'':date)}>{numeral(n,pref.neDigits)}</button>:<span className={styles.unavailableDay}>{numeral(n,pref.neDigits)}</span>}</td>})}</tr>)}</tbody></table><p className="muted">{tr(t('चिन्ह लगाइएका मितिमा कविता प्रकाशित छन्।','Marked dates have published poems.'))}</p></section>
@@ -179,7 +179,7 @@ function Archive({collection}:{collection:boolean}){
   const {ids}=useCollection();
   const savedKey=collection?JSON.stringify(ids):'';
   const [query,setQuery]=useState<ArchiveQuery>({});
-  const load=useCallback((signal:AbortSignal)=>createPoemApi(dayClock(day)).archive({...query,...(collection?{ids:JSON.parse(savedKey) as string[]}: {})},signal),[day,query,collection,savedKey]);
+  const load=useCallback((signal:AbortSignal)=>poemApi.archive({...query,...(collection?{ids:JSON.parse(savedKey) as string[]}: {})},signal),[day,query,collection,savedKey]);
   const {state,retry}=useResource(load,emptyPage);
   const patch=(p:Partial<ArchiveQuery>)=>setQuery(old=>({...old,page:1,...p}));
   return <section className={styles.archive}><h1>{tr(collection?t('मेरो कविता सङ्ग्रह','My poetry collection'):t('कविता सङ्ग्रह','Poetry archive'))}</h1><LiteratureLinks/><div className={styles.filters}><label>{tr(t('विषय','Theme'))}<select value={query.theme??''} onChange={e=>patch({theme:e.target.value as PoemTheme||undefined})}><option value="">{tr(t('सबै','All'))}</option>{themes.map(value=><option key={value} value={value}>{tr(themeNames[value])}</option>)}</select></label><label>{tr(t('भाव','Mood'))}<select value={query.mood??''} onChange={e=>patch({mood:e.target.value as PoemMood||undefined})}><option value="">{tr(t('सबै','All'))}</option>{moods.map(value=><option key={value} value={value}>{tr(moodNames[value])}</option>)}</select></label><button className="outline" onClick={()=>setQuery({})}>{tr(t('फिल्टर हटाउनुहोस्','Clear filters'))}</button></div>{!collection&&<Calendar day={day} selected={query.date??''} onSelect={date=>patch({date:date||undefined})}/>}<ResourceView state={state} retry={retry}>{page=>page.total===0?<div className="resource-state"><p>{tr(collection?t('यस छनोटमा सुरक्षित कविता छैन।','No saved poems match this selection.'):ui.empty)}</p><button className="outline" onClick={()=>setQuery({})}>{tr(t('फिल्टर हटाउनुहोस्','Clear filters'))}</button>{collection&&<Link className="outline" href={route(lang,'literature')}>{tr(t('आजको कविता','Poem of the day'))}</Link>}</div>:<><p className="muted">{numeral(page.total,pref.neDigits)} {tr(t('कविता','poems'))}</p><div className={styles.archiveGrid}>{page.items.map(poem=><Excerpt key={poem.id} poem={poem}/>)}</div><div className="pagination"><button className="outline" disabled={page.page<=1} onClick={()=>patch({page:page.page-1})}>{tr(ui.previous)}</button><span>{numeral(page.page,pref.neDigits)} / {numeral(page.pages,pref.neDigits)}</span><button className="outline" disabled={page.page>=page.pages} onClick={()=>patch({page:page.page+1})}>{tr(ui.next)}</button></div></>}</ResourceView><KaviPolicy/></section>
@@ -187,8 +187,8 @@ function Archive({collection}:{collection:boolean}){
 function PoemPage({id}:{id?:string}){
   const {t:tr}=useEdition();
   const day=useDay();
-  const load=useCallback((signal:AbortSignal)=>{const api=createPoemApi(dayClock(day));return id?api.byId(id,signal):api.today(signal)},[day,id]);
+  const load=useCallback((signal:AbortSignal)=>{return id?poemApi.byId(id,signal):poemApi.today(signal)},[day,id]);
   const {state,retry}=useResource(load,emptyPoem);
   return <section className={styles.literature}><p className={styles.sectionLabel}>{tr(t('साहित्य · आजको कविता','Literature · Poem of the day'))}</p><LiteratureLinks/>{state.status==='empty'?<><NoDailyPoem/><Countdown/><KaviPolicy/></>:<ResourceView state={state} retry={retry}>{poem=>poem?<Reader key={poem.id} poem={poem} daily={!id}/>:<NoDailyPoem/>}</ResourceView>}</section>
 }
-export function Literature({section='today'}:{section?:string}){return section==='archive'||section==='collection'?<Archive key={section} collection={section==='collection'}/>:<PoemPage id={section==='today'?undefined:section}/>}
+export function Literature({section='today'}:{section?:string}){const id=useSyncExternalStore(subscribeLocation,()=>new URLSearchParams(location.search).get('id')||'',()=> '');return section==='archive'||section==='collection'?<Archive key={section} collection={section==='collection'}/>:<PoemPage id={section==='read'?id||undefined:section==='today'?undefined:section}/>}

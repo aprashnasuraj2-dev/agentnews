@@ -1,3 +1,4 @@
+import launch from '../public/launch-edition.json';
 import {text as t,editorialText,type Text,type Page} from './types';
 
 export const themes = ['hope','loss','migration','power','nature','justice','belonging'] as const;
@@ -17,7 +18,8 @@ export interface Poem {
   inspiration: Text;
   poetNote: Text;
   agentVersion: string;
-  isDemo: true;
+  isDemo: boolean;
+  launch?: boolean;
 }
 export const themeNames: Record<PoemTheme,Text> = {
   hope:t('आशा','Hope'),loss:t('वियोग','Loss'),migration:t('प्रवास','Migration'),
@@ -197,4 +199,12 @@ export function createPoemApi(clock:()=>number=Date.now):PoemApi{
     async byId(id,signal){await wait(signal);return poems.find(p=>p.id===id&&p.date<=kathmanduPoemDate(clock()))??null}
   };
 }
-export const poemApi=createPoemApi();
+type LivePoem={id:string;published_date:string;title_ne:string;lines:string[];theme:string;mood:string;inspiration_ne:string;poet_note_ne:string;inspired_story_ids:string[];agent_version:string;is_demo?:number};
+function mapPublishedPoem(p:LivePoem):Poem{return {id:p.id,date:p.published_date,titleNe:p.title_ne,linesNe:p.lines,theme:themes.includes(p.theme as PoemTheme)?p.theme as PoemTheme:'belonging',mood:moods.includes(p.mood as PoemMood)?p.mood as PoemMood:'reflective',inspiredByStoryIds:p.inspired_story_ids||[],inspiration:editorialText(p.inspiration_ne),poetNote:editorialText(p.poet_note_ne),agentVersion:p.agent_version,isDemo:Boolean(p.is_demo),launch:p.id==='launch-poem'}}
+export const launchPoem=mapPublishedPoem(launch.poem);
+async function publishedPoems(signal?:AbortSignal):Promise<Poem[]>{try{const r=await fetch('/api/public/poems',{signal});if(!r.ok)throw new Error('snapshot missing');const data=await r.json() as {items:LivePoem[]};return data.items.map(mapPublishedPoem)}catch(e){if(signal?.aborted)throw e;return []}}
+export const poemApi:PoemApi={
+ async today(signal){const all=await publishedPoems(signal);return all.find(p=>p.date===kathmanduPoemDate())||all[0]||launchPoem},
+ async archive(q={},signal){const all=[...await publishedPoems(signal),launchPoem].filter(p=>(!q.theme||p.theme===q.theme)&&(!q.mood||p.mood===q.mood)&&(!q.date||p.date===q.date)&&(!q.ids||q.ids.includes(p.id)));const size=Math.max(1,Math.min(28,q.pageSize||6)),pages=Math.max(1,Math.ceil(all.length/size)),page=Math.max(1,Math.min(pages,q.page||1));return {items:all.slice((page-1)*size,page*size),total:all.length,page,pageSize:size,pages}},
+ async byId(id,signal){if(id===launchPoem.id)return launchPoem;const demo=poems.find(p=>p.id===id);if(demo)return demo;try{const r=await fetch('/api/public/poem/'+encodeURIComponent(id),{signal});if(!r.ok)return null;const x=await r.json() as {poem:LivePoem};return mapPublishedPoem(x.poem)}catch(e){if(signal?.aborted)throw e;return null}}
+};

@@ -42,13 +42,13 @@ async function one(env,route,{tool=false}={}){
   }
 }
 export async function qualifyExactRoute(env,{platform,model,checkTools=true,force=false}={}){
-  const p=String(platform||''),m=String(model||''),existing=await env.DB.prepare("SELECT status,chat_ok,tools_ok,calls,qualified_at,expires_at,error_code FROM provider_qualifications WHERE platform=?1 AND model_id=?2 AND status='passed' AND chat_ok=1 AND expires_at>?3").bind(p,m,Date.now()).first();
+  const p=String(platform||''),m=String(model||''),existing=await env.DB.prepare("SELECT status,chat_ok,tools_ok,calls,qualified_at,expires_at,error_code FROM provider_qualifications WHERE platform=?1 AND model_id=?2 AND status='passed' AND chat_ok=1").bind(p,m).first();
   if(!force&&existing&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
   const route=await exactRoute(env,String(platform||''),String(model||''));if(!route)return {status:'refused',code:'ROUTE_NOT_ELIGIBLE',calls:0};
   const started=Date.now(),chat=await one(env,route,{tool:false});let probe=null,calls=chat.calls||0;
-  if(route.platform==='google'&&calls===0)return {status:'skipped',provider:p,model:m,code:chat.code,calls:0,chatVerified:!!existing};
+  if(calls===0||(existing&&!chat.ok&&(/^HTTP_(429|5\d\d)$/.test(chat.code||'')||!chat.semantic)))return {status:'skipped',provider:p,model:m,code:chat.code,calls:0,chatVerified:!!existing};
   if(chat.ok&&checkTools===true){probe=await one(env,route,{tool:true});calls+=probe.calls||0}
-  const passed=chat.ok,toolsOk=checkTools===true&&probe?.ok===true?1:0,now=Date.now(),expires=now+7*24*60*60*1000;
+  const passed=chat.ok,toolsOk=checkTools===true?(probe?.ok===true?1:0):(existing?.tools_ok||0),now=Date.now(),expires=now+7*24*60*60*1000;
   await env.DB.batch([
     env.DB.prepare("INSERT INTO provider_qualifications(platform,model_id,status,chat_ok,tools_ok,calls,qualified_at,expires_at,error_code) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(platform,model_id) DO UPDATE SET status=excluded.status,chat_ok=excluded.chat_ok,tools_ok=excluded.tools_ok,calls=excluded.calls,qualified_at=excluded.qualified_at,expires_at=excluded.expires_at,error_code=excluded.error_code").bind(route.platform,route.model_id,passed?'passed':'refused',chat.ok?1:0,toolsOk,calls,now,expires,passed?null:(probe?.code||chat.code||'QUALIFICATION_REFUSED')),
     env.DB.prepare("UPDATE provider_models SET supports_tools=CASE WHEN ?3=1 THEN 1 ELSE supports_tools END,tools_qualified=?3 WHERE platform=?1 AND model_id=?2").bind(route.platform,route.model_id,toolsOk)
