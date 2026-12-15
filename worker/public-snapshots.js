@@ -29,11 +29,11 @@ export async function publishStorySnapshot(env,id){
 }
 export async function publishIndexSnapshot(env,announce=true){
   if(!env.PUBLIC_CACHE)return null;
-  const rows=(await env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model FROM stories WHERE status IN ('published','corrected') AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 240").all()).results;
+  const rows=(await env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model FROM stories WHERE status IN ('published','corrected') AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 120").all()).results;
   const sources=(await env.DB.prepare("SELECT ss.story_id,ss.article_id,ss.outlet_name,COALESCE(ss.headline_ne,s.headline_ne) headline_ne,ss.url,ss.published_at,ss.content_hash FROM story_sources ss JOIN stories s ON s.id=ss.story_id WHERE s.status IN ('published','corrected') AND s.published_at IS NOT NULL ORDER BY s.published_at DESC,ss.published_at DESC LIMIT 1000").all()).results;
   const by=new Map();for(const s of sources){if(!by.has(s.story_id))by.set(s.story_id,[]);if(by.get(s.story_id).length<6)by.get(s.story_id).push(s)}
   const latest=rows[0],trace=latest?(await env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id WHERE r.story_id=?1 ORDER BY e.id ASC LIMIT 120").bind(latest.id).all()).results:[];
-  const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',items:rows.map(r=>({...r,sources:by.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
+  const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',items:rows.map(r=>({...r,analysis_ne:String(r.analysis_ne||'').split(/\n\s*\n/)[0].slice(0,1200),sources:by.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
   await put(env,INDEX_KEY,payload,'/api/public/index');if(announce)await publishManifest(env,{index_version:version});return payload;
 }
 export async function publishPoemSnapshots(env,id=null,announce=true){
