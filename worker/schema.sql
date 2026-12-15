@@ -354,19 +354,27 @@ CREATE TABLE IF NOT EXISTS accountability_daily (
 );
 CREATE INDEX IF NOT EXISTS idx_accountability_public ON accountability_daily(kind,state,day DESC);
 CREATE TABLE IF NOT EXISTS prediction_outcomes (
- day TEXT PRIMARY KEY,
+ day TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),
  kind TEXT NOT NULL DEFAULT 'prediction' CHECK(kind='prediction'),
  result TEXT NOT NULL CHECK(result IN ('correct','incorrect','void')),
+ method TEXT NOT NULL DEFAULT 'editorial' CHECK(method IN ('editorial','ai_archive_assessed')),
  evidence_url TEXT NOT NULL CHECK(evidence_url LIKE 'https://%'),
+ evidence_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(evidence_json)),
  explanation_ne TEXT NOT NULL CHECK(length(explanation_ne)>0),
  resolved_at INTEGER NOT NULL,
+ PRIMARY KEY(day,revision),
  FOREIGN KEY(kind,day) REFERENCES accountability_daily(kind,day)
 );
+CREATE VIEW IF NOT EXISTS prediction_outcome_latest AS SELECT p.* FROM prediction_outcomes p WHERE revision=(SELECT MAX(q.revision) FROM prediction_outcomes q WHERE q.day=p.day);
 CREATE TRIGGER IF NOT EXISTS prediction_outcomes_admission BEFORE INSERT ON prediction_outcomes
 WHEN NOT EXISTS(SELECT 1 FROM accountability_daily WHERE kind='prediction' AND day=NEW.day AND state='published' AND json_extract(payload_json,'$.deadline')<date(NEW.resolved_at,'unixepoch','+5 hours','+45 minutes'))
-BEGIN SELECT RAISE(ABORT,'prediction not published or deadline not reached'); END;
+ OR NEW.revision<>COALESCE((SELECT MAX(revision)+1 FROM prediction_outcomes WHERE day=NEW.day),1)
+ OR (NEW.revision>1 AND NEW.method<>'editorial')
+BEGIN SELECT RAISE(ABORT,'prediction not published, deadline not reached, or invalid revision'); END;
 CREATE TRIGGER IF NOT EXISTS prediction_outcomes_no_update BEFORE UPDATE ON prediction_outcomes BEGIN SELECT RAISE(ABORT,'append-only resolution'); END;
 CREATE TRIGGER IF NOT EXISTS prediction_outcomes_no_delete BEFORE DELETE ON prediction_outcomes BEGIN SELECT RAISE(ABORT,'append-only resolution'); END;
+CREATE TABLE IF NOT EXISTS prediction_review_checks (day TEXT PRIMARY KEY,checked_at INTEGER NOT NULL);
 CREATE TRIGGER IF NOT EXISTS accountability_published_no_update BEFORE UPDATE ON accountability_daily WHEN OLD.state='published' BEGIN SELECT RAISE(ABORT,'published forecast/case immutable'); END;
 CREATE TRIGGER IF NOT EXISTS accountability_published_no_delete BEFORE DELETE ON accountability_daily WHEN OLD.state='published' BEGIN SELECT RAISE(ABORT,'published forecast/case immutable'); END;
 CREATE TABLE IF NOT EXISTS forgotten_topics (
