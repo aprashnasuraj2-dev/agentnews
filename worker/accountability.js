@@ -77,7 +77,7 @@ async function put(env,kind,value){if(!env.PUBLIC_CACHE)throw new Error('NO_PUBL
 export async function publishAccountability(env,kind){
  const generated_at=now(),today=kathmanduDay();
  if(kind==='forgotten'){
-  const items=(await env.DB.prepare("SELECT f.story_id,s.slug,s.headline_ne,s.summary_ne,s.missing_ne,f.opened_at,f.last_coverage_at,f.last_checked_at,f.latest_url,f.candidate_url,f.candidate_at,f.candidate_similarity,f.followup_debt FROM forgotten_topics f JOIN stories s ON s.id=f.story_id WHERE s.status IN ('published','corrected') ORDER BY f.followup_debt DESC,f.last_coverage_at LIMIT 100").all()).results;
+  const items=(await env.DB.prepare("SELECT f.story_id,s.slug,s.headline_ne,s.summary_ne,s.missing_ne,st.checked_at discovery_checked_at,st.result_count discovery_result_count,f.opened_at,f.last_coverage_at,f.last_checked_at,f.latest_url,f.candidate_url,f.candidate_at,f.candidate_similarity,f.followup_debt FROM forgotten_topics f JOIN stories s ON s.id=f.story_id LEFT JOIN forgotten_search_state st ON st.story_id=f.story_id WHERE s.status IN ('published','corrected') ORDER BY f.followup_debt DESC,f.last_coverage_at LIMIT 100").all()).results;
   const check=await env.DB.prepare('SELECT MAX(checked_at) checked_at FROM accountability_checks').first();
   const ids=items.map(x=>x.story_id);const originals=ids.length?(await env.DB.prepare("SELECT ss.story_id,ss.article_id,ss.outlet_name,ss.headline_ne,ss.url,ss.published_at FROM story_sources ss WHERE ss.story_id IN ("+ids.map(()=>'?').join(',')+") ORDER BY ss.published_at ASC LIMIT 600").bind(...ids).all()).results:[];
   const timeline=ids.length?(await env.DB.prepare("SELECT story_id,url,kind,observed_at,source_date FROM forgotten_followups WHERE story_id IN ("+ids.map(()=>'?').join(',')+") ORDER BY observed_at DESC LIMIT 500").bind(...ids).all()).results:[];
@@ -150,6 +150,19 @@ export async function checkForgotten(env,day){
     AND (headline_ne LIKE '%घोषणा%' OR headline_ne LIKE '%प्रतिबद्धता%' OR headline_ne LIKE '%समयसीमा%' OR headline_ne LIKE '%छानबिन%' OR headline_ne LIKE '%उद्घाटन%' OR headline_ne LIKE '%सम्झौता%' OR headline_ne LIKE '%आश्वासन%' OR headline_ne LIKE '%लक्ष्य%' OR summary_ne LIKE '%प्रतिबद्धता%' OR summary_ne LIKE '%समयसीमा%')
     ORDER BY published_at DESC LIMIT 60) s
    JOIN raw_articles r ON r.id=(SELECT rr.id FROM story_sources ss JOIN raw_articles rr ON rr.id=ss.article_id WHERE ss.story_id=s.id AND rr.cluster_key IS NOT NULL AND rr.cluster_key<>'' ORDER BY rr.published_at DESC,rr.id LIMIT 1)`).bind(t-7*86400).run();
+  // A persistent cursor gradually backfills old published commitments rather than rescanning the entire archive.
+  await env.DB.prepare("INSERT OR IGNORE INTO forgotten_archive_cursor(id,before_ts,before_id,done) VALUES(1,?1,'~',0)").bind(t-7*86400).run();
+  const cursor=await env.DB.prepare('SELECT before_ts,before_id,done FROM forgotten_archive_cursor WHERE id=1').first();
+  if(cursor&&!cursor.done){
+   const old=(await env.DB.prepare("SELECT id,published_at,headline_ne,summary_ne FROM stories WHERE status IN ('published','corrected') AND is_demo=0 AND (published_at<?1 OR (published_at=?1 AND id<?2)) ORDER BY published_at DESC,id DESC LIMIT 40").bind(cursor.before_ts,cursor.before_id).all()).results;
+   const ids=old.filter(v=>/घोषणा|प्रतिबद्धता|समयसीमा|छानबिन|उद्घाटन|सम्झौता|आश्वासन|लक्ष्य/.test(v.headline_ne+' '+v.summary_ne)).map(v=>v.id);
+   const batch=[];
+   if(ids.length)batch.push(env.DB.prepare(`INSERT OR IGNORE INTO forgotten_topics(story_id,cluster_key,opened_at,last_coverage_at)
+    SELECT s.id,r.cluster_key,COALESCE(r.published_at,s.published_at),COALESCE(r.published_at,s.published_at)
+    FROM stories s JOIN raw_articles r ON r.id=(SELECT rr.id FROM story_sources ss JOIN raw_articles rr ON rr.id=ss.article_id WHERE ss.story_id=s.id AND rr.cluster_key IS NOT NULL AND rr.cluster_key<>'' ORDER BY rr.published_at DESC,rr.id LIMIT 1)
+    WHERE s.id IN (`+ids.map(()=>'?').join(',')+')').bind(...ids));
+   const tail=old.at(-1);batch.push(env.DB.prepare('UPDATE forgotten_archive_cursor SET before_ts=?1,before_id=?2,done=?3 WHERE id=1').bind(tail?.published_at||cursor.before_ts,tail?.id||cursor.before_id,old.length<40?1:0));await env.DB.batch(batch);
+  }
   // Preserve matching source URLs before advancing the coverage clock; these are coverage, not proof of resolution.
   await env.DB.prepare(`INSERT OR IGNORE INTO forgotten_followups(story_id,url,kind,observed_at,source_date)
    SELECT f.story_id,r.url,'archive_match',?1,r.published_at FROM (SELECT * FROM forgotten_topics ORDER BY last_checked_at,story_id LIMIT 100) f JOIN raw_articles r ON r.id=(SELECT id FROM raw_articles WHERE cluster_key=f.cluster_key AND published_at>f.last_coverage_at ORDER BY published_at DESC LIMIT 1)`).bind(t).run();
