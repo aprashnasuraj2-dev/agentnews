@@ -95,7 +95,10 @@ async function handleAnalyze(env,job){
     await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
     await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'विश्लेषण review अवस्थामा रोकियो; थप स्वतन्त्र स्रोत आवश्यक छ।',{storyId:id});
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});
-  }catch(e){await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+  }catch(e){
+    if(e?.code==='NO_QUALIFIED_ROUTE'){await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
+    await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e
+  }
 }
 async function handlePoem(env,job){
   const date=job.date||nptDate(),key='poem:'+date;if(!(await lock(env,key,900)))return;
@@ -132,7 +135,16 @@ async function handleCleanup(env){
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
 async function handleQualification(env,job){
-  const runId=await startRun(env,'qualify_route','manual',job);try{const result=await qualifyExactRoute(env,job);await event(env,runId,'राउटर','qualify','ठ्याक्कै provider/model मा सीमित qualification चलाइयो; fallback वा retry भएन।',{result});await finishRun(env,runId,result.status==='passed'?'succeeded':'failed',{error:result.code||null,requests:result.calls||0,provider:result.provider||null,model:result.model||null});return result}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
+  const runId=await startRun(env,'qualify_route','manual',job);try{
+    const result=await qualifyExactRoute(env,job);await event(env,runId,'राउटर','qualify','ठ्याक्कै provider/model मा सीमित qualification चलाइयो; fallback वा retry भएन।',{result});
+    await finishRun(env,runId,result.status==='passed'?'succeeded':'failed',{error:result.code||null,requests:result.calls||0,provider:result.provider||null,model:result.model||null});
+    if(result.status==='passed'){
+      const pending=(await env.DB.prepare("SELECT id FROM raw_articles WHERE status='queued' ORDER BY fetched_at DESC LIMIT 5").all()).results;
+      for(let n=0;n<pending.length;n++)await enqueue(env,{type:'analyze',articleId:pending[n].id},n*15);
+    }
+    return result;
+  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+}
 async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env);await event(env,runId,'राउटर','catalog','प्रदायक model catalog metadata मात्र refresh गरियो; inference probe चलाइएन।',{result});await finishRun(env,runId,'succeeded')}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
 async function handleTick(env,job){
   const d=new Date(job.scheduledAt||Date.now()),m=d.getUTCMinutes(),h=d.getUTCHours();
