@@ -1,3 +1,4 @@
+import {renderSharedStory} from './story-share.js';
 import {publishActivity} from './activity.js';
 /* eslint-disable */
 import {onRequest as publicSnapshot} from '../functions/api/public/[[path]].js';
@@ -148,7 +149,7 @@ async function handlePoem(env,job){
   try{
     if(await env.DB.prepare('SELECT 1 ok FROM poems WHERE published_date=?1').bind(date).first()){await finishRun(env,runId,'skipped');return}
     if(!(await hasQualifiedRoute(env))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
-    if(await env.DB.prepare("SELECT 1 ok FROM execution_fences WHERE operation_key LIKE 'poem:%:'||?1 LIMIT 1").bind(date).first()){await finishRun(env,runId,'skipped',{error:'legacy daily poem fence'});return}
+    if(await env.DB.prepare("SELECT 1 ok FROM execution_fences f LEFT JOIN agent_runs r ON r.id=f.run_id WHERE f.operation_key LIKE 'poem:%:'||?1 AND NOT (f.state='consumed_or_unknown' AND COALESCE(r.state,'')='failed' AND COALESCE(r.error,'')='invalid poem lines') LIMIT 1").bind(date).first()){await finishRun(env,runId,'skipped',{error:'legacy daily poem fence'});return}
     operationKey='poem:'+date;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const stories=(await env.DB.prepare("SELECT id,headline_ne,category,impact_ne FROM stories WHERE status='published' ORDER BY published_at DESC LIMIT 12").all()).results;
     // On quiet days the poet can choose an independent literary theme.
@@ -255,6 +256,7 @@ export default{
     const url=new URL(request.url),path=url.pathname;
     // Worker-hosted static fallback: public routes use KV only.
     if(url.hostname.endsWith('.workers.dev')){
+      if(/^\/(ne|en)\/story\/read\/?$/.test(path))return renderSharedStory(env,request,ctx);
       if(path.startsWith('/api/public/'))return publicSnapshot({request,env,params:{path:path.slice('/api/public/'.length).split('/')},waitUntil:p=>ctx.waitUntil(p)});
       if(path==='/sitemap.xml')return publicSitemap({request,env,waitUntil:p=>ctx.waitUntil(p)});
       if(path==='/robots.txt')return new Response(['User-agent: *','Allow: /','Disallow: /api/','Disallow: /ne/story/story-','Disallow: /en/story/story-','Sitemap: '+url.origin+'/sitemap.xml'].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'public,max-age=3600'}});
