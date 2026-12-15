@@ -1,0 +1,16 @@
+export async function onRequest(context){
+  if(context.request.method!=='GET'&&context.request.method!=='HEAD')return new Response('Method not allowed',{status:405});
+  const url=new URL(context.request.url),parts=context.params.path?String(context.params.path).split('/').filter(Boolean):[];
+  let key=null;
+  if(parts[0]==='index')key='public:index:v1';
+  else if(parts[0]==='manifest')key='public:manifest:v1';
+  else if(parts[0]==='fun')key='public:fun:v1';
+  else if(parts[0]==='poems')key='public:poems:v1';
+  else if(parts[0]==='poem'&&parts[1]==='today')key='public:poem:today:v1';
+  else if(parts[0]==='poem'&&parts[1])key='poem:'+decodeURIComponent(parts.slice(1).join('/'));
+  else if(parts[0]==='story'&&parts[1])key='story:'+decodeURIComponent(parts.slice(1).join('/'));
+  if(!key)return new Response(JSON.stringify({ok:false,error:'not found'}),{status:404,headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=60'}});
+  const value=await context.env.PUBLIC_CACHE.get(key);
+  if(!value)return new Response(JSON.stringify({ok:false,error:'snapshot not found'}),{status:404,headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=30'}});
+  return new Response(context.request.method==='HEAD'?null:value,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=300,stale-while-revalidate=86400','x-aalochak-snapshot':'kv','x-content-type-options':'nosniff'}});
+}

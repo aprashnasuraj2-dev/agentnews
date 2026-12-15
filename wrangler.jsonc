@@ -69,5 +69,11 @@
     "SEARXNG_HOURLY_CAP": "30",
     "DDGS_ENABLED": "false",
     "DDGS_HOURLY_CAP": "10"
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "PUBLIC_CACHE",
+      "id": "9ed99536738b43faa764079db8c3c197"
+    }
+  ]
 }
