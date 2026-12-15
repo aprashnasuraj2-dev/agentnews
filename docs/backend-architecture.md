@@ -56,3 +56,7 @@ Every model-producing job claims a permanent logical invocation fence before pro
 
 ## Source admission and inference conservation
 Only HTTPS feed URLs on the source's own site/subdomain are fetched. Full-page scraping is not used. The verified Republica public `/feeds` feed joins The Kathmandu Post as a second source. Headlines are clustered deterministically over a 48-hour/60-row bounded window using token overlap; at least three significant shared tokens and a weighted Jaccard/containment score of 0.46 are required. Common wire bylines (RSS Nepal, Reuters, AP, AFP) collapse to one independence key, so two outlets carrying the same wire copy do not count as two independent sources. Single-source items remain metadata-only `new` rows and consume **zero LLM calls**; only independently matched clusters are queued for analysis.
+
+
+## Newsroom tools
+After exact route qualification, analysis agents may use at most three local, read-only D1 tools: `related_coverage`, `headline_history`, and `source_context`. They expose bounded metadata/snippets only. They cannot browse arbitrary URLs, mutate content, access credentials, or publish. The same execution budget still caps model calls, tool calls, total calls, steps, context, output and wall time.
