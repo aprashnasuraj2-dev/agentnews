@@ -89,3 +89,29 @@ test('home accessibility in both themes',async({page})=>{
     expect(scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),theme).toEqual([]);
   }
 });
+
+for(const width of [360, 1280]) {
+  test('populated homepage leads with unique stories at '+width+'px', async({page})=>{
+    const headlines=['राष्ट्रिय प्राथमिकतामाथि नयाँ छलफल','सार्वजनिक सेवामा सुधारको तयारी','अर्थतन्त्रका नयाँ सूचक','स्थानीय योजनाबारे समुदायको प्रतिक्रिया','प्रविधिको पहुँच बढ्दै','शिक्षामा नयाँ पहल','काठमाडौं उपत्यकामा यातायातको नयाँ व्यवस्था'];
+    const items=headlines.map((headline_ne,index)=>({
+      id:'homepage-story-'+index,headline_ne,category:index===2?'economy':'national',
+      summary_ne:'सार्वजनिक स्रोतमा आधारित सम्पादकीय सार।',
+      analysis_ne:'पूरा विश्लेषण लेखको पृष्ठमा मात्र उपलब्ध छ।',
+      missing_ne:'थप सन्दर्भ आवश्यक छ।',impact_ne:'यसको प्रभाव क्षेत्रअनुसार फरक पर्न सक्छ।',
+      published_at:1797350000-index*3600,
+    }));
+    await page.route('**/api/public/index',route=>route.fulfill({json:{items:[items[0],...items]}}));
+    await page.setViewportSize({width,height:900});
+    await page.goto('/ne');
+    const main=page.getByRole('main');
+    await expect(main.getByRole('heading',{level:1,name:'समाचार र विश्लेषण'})).toBeVisible();
+    await expect(main.getByRole('heading',{name:headlines[0],exact:true})).toHaveCount(1);
+    await expect(main.getByRole('heading',{name:'पछिल्ला खबर'})).toBeVisible();
+    await expect(main.getByRole('heading',{name:'थप समाचार'})).toBeVisible();
+    await expect(main.getByRole('link',{name:headlines[0],exact:true})).toHaveAttribute('href',/\/ne\/story\/read\/?\?id=homepage-story-0$/);
+    await expect(main.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveAttribute('href',/\/ne\/arena\/?$/);
+    await expect(main.getByText(items[0].analysis_ne,{exact:true})).toHaveCount(0);
+    await page.evaluate(()=>document.fonts.ready);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  });
+}
