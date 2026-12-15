@@ -40,7 +40,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
  const court=purpose.startsWith('court:'),stageHistory=court?history.filter(x=>x.purpose===purpose):history;
  if(history.length>=(court?8:MAX_DURABLE_DISPATCHES)||stageHistory.length>=MAX_DURABLE_DISPATCHES){const e=new Error('bounded inference attempts exhausted');e.code='INFERENCE_ATTEMPT_LIMIT';throw e}
  const rawCandidates=await routeCandidates(env,{requiresTools,max:16}),structuredEditorial=Boolean(validate)&&!requiresTools;
- const providerRank=p=>p==='groq'?0:p==='nvidia'?1:p==='kilo'?2:p==='google'?3:4;
+ const providerRank=p=>p==='groq'?0:p==='kilo'?1:p==='nvidia'?2:p==='google'?3:4;
  const preferred=structuredEditorial?[...rawCandidates].sort((a,b)=>providerRank(a.platform)-providerRank(b.platform)):rawCandidates;
  const candidates=orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
  let dispatched=0,lastError=null;
