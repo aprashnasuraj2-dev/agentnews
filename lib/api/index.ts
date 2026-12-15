@@ -3,7 +3,6 @@ import {stories as demoStories} from '../data/stories';
 import {outlets} from '../data/outlets';
 import {cartoons} from '../data/cartoons';
 import {sessions} from '../data/market';
-import {makeTimeline} from '../../engine/arena/timeline';
 import {text,editorialText,type Page,type Query,type Story,type Outlet,type FunItem,type Cartoon,type AgentEvent,type Text,type Category,type AgentId,type ClaimStatus} from '../types';
 
 export const endpoints={stories:'/api/stories',story:'/api/stories/:id',ticker:'/api/ticker',agents:'/api/agents/events',agentProfiles:'/api/agents/profiles',fun:'/api/fun',cartoon:'/api/cartoon/today',archive:'/api/cartoon/archive',outlets:'/api/outlets'} as const;
@@ -40,7 +39,7 @@ export const api:NewsApi={
  async outlets(){return outlets.slice()},
  async ticker(signal){try{const p=await api.stories({pageSize:4},signal);const last=sessions.at(-1)!,previous=sessions.at(-2)!;return {market:{close:last.close,change:(last.close/previous.close-1)*100},gold:200000,silver:2500,usd:140,fuel:160,weather:text('काठमाडौं १८°C','Kathmandu 18°C'),headlines:p.items.map(s=>s.headline),demo:true}}catch{const last=sessions.at(-1)!,previous=sessions.at(-2)!;return {market:{close:last.close,change:(last.close/previous.close-1)*100},gold:200000,silver:2500,usd:140,fuel:160,weather:text('काठमाडौं १८°C','Kathmandu 18°C'),headlines:demoStories.slice(0,4).map(s=>s.headline),demo:true}}},
  async agentEvents(storyId,signal){if(storyId.startsWith('launch-')||storyId.startsWith('story-'))return [];try{const data=await json<{events:LiveEvent[]}>('/api/public/story/'+encodeURIComponent(storyId),signal);return mapEvents(data.events||[])}catch{return []}},
- agentsStream(storyId,listener,signal){let stopped=false,seen=new Set<number>(),timer:ReturnType<typeof setTimeout>|undefined;const run=async()=>{if(stopped||signal?.aborted)return;try{for(const e of await api.agentEvents(storyId,signal))if(!seen.has(e.id)){seen.add(e.id);listener(e)}}catch{}if(!stopped&&!signal?.aborted)timer=setTimeout(run,300000)};void run();const stop=()=>{stopped=true;if(timer)clearTimeout(timer)};signal?.addEventListener('abort',stop,{once:true});return stop},
+ agentsStream(storyId,listener,signal){const seen=new Set<number>();let stopped=false,timer:ReturnType<typeof setTimeout>|undefined;const run=async()=>{if(stopped||signal?.aborted)return;try{for(const e of await api.agentEvents(storyId,signal))if(!seen.has(e.id)){seen.add(e.id);listener(e)}}catch{}if(!stopped&&!signal?.aborted)timer=setTimeout(run,300000)};void run();const stop=()=>{stopped=true;if(timer)clearTimeout(timer)};signal?.addEventListener('abort',stop,{once:true});return stop},
  async fun(signal){try{const data=await json<{items:Array<{id:string;story_id:string;title_ne:string;body_ne:string;kind:string}>}>('/api/public/fun',signal);return data.items.map(x=>({id:x.id,storyId:x.story_id||'',format:'roast' as const,takes:{mild:editorialText(x.body_ne),medium:editorialText(x.body_ne),spicy:editorialText(x.body_ne)},demo:false}))}catch{return []}},
  async cartoonToday(){return cartoons[0]},async cartoonArchive(){return cartoons.slice(1)}
 };

@@ -68,7 +68,7 @@ function NoDailyPoem(){
 export function PoemHome(){
   const {t:tr}=useEdition();
   const day=useDay();
-  const load=useCallback((signal:AbortSignal)=>poemApi.today(signal),[day]);
+  const load=useCallback((signal:AbortSignal)=>{if(!day)return Promise.resolve(null);return poemApi.today(signal)},[day]);
   const {state,retry}=useResource(load,emptyPoem);
   return <section><SectionHead title={t('साहित्य · आजको कविता','Literature · Poem of the day')} href="literature"/><div className={styles.homeCard}><NepalArtwork kind="literature-desk"/><MountainRule/>{state.status==='empty'?<NoDailyPoem/>:<ResourceView state={state} retry={retry}>{poem=>poem?<Excerpt poem={poem}/>:<NoDailyPoem/>}</ResourceView>}<Countdown/><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट · स्वतन्त्र साहित्यिक स्वर','Kavi Agent · an independent literary voice'))}</p></div></section>
 }
@@ -179,7 +179,7 @@ function Archive({collection}:{collection:boolean}){
   const {ids}=useCollection();
   const savedKey=collection?JSON.stringify(ids):'';
   const [query,setQuery]=useState<ArchiveQuery>({});
-  const load=useCallback((signal:AbortSignal)=>poemApi.archive({...query,...(collection?{ids:JSON.parse(savedKey) as string[]}: {})},signal),[day,query,collection,savedKey]);
+  const load=useCallback((signal:AbortSignal)=>poemApi.archive({...query,...(day?{}:{date:day}),...(collection?{ids:JSON.parse(savedKey) as string[]}: {})},signal),[day,query,collection,savedKey]);
   const {state,retry}=useResource(load,emptyPage);
   const patch=(p:Partial<ArchiveQuery>)=>setQuery(old=>({...old,page:1,...p}));
   return <section className={styles.archive}><h1>{tr(collection?t('मेरो कविता सङ्ग्रह','My poetry collection'):t('कविता सङ्ग्रह','Poetry archive'))}</h1><LiteratureLinks/><div className={styles.filters}><label>{tr(t('विषय','Theme'))}<select value={query.theme??''} onChange={e=>patch({theme:e.target.value as PoemTheme||undefined})}><option value="">{tr(t('सबै','All'))}</option>{themes.map(value=><option key={value} value={value}>{tr(themeNames[value])}</option>)}</select></label><label>{tr(t('भाव','Mood'))}<select value={query.mood??''} onChange={e=>patch({mood:e.target.value as PoemMood||undefined})}><option value="">{tr(t('सबै','All'))}</option>{moods.map(value=><option key={value} value={value}>{tr(moodNames[value])}</option>)}</select></label><button className="outline" onClick={()=>setQuery({})}>{tr(t('फिल्टर हटाउनुहोस्','Clear filters'))}</button></div>{!collection&&<Calendar day={day} selected={query.date??''} onSelect={date=>patch({date:date||undefined})}/>}<ResourceView state={state} retry={retry}>{page=>page.total===0?<div className="resource-state"><p>{tr(collection?t('यस छनोटमा सुरक्षित कविता छैन।','No saved poems match this selection.'):ui.empty)}</p><button className="outline" onClick={()=>setQuery({})}>{tr(t('फिल्टर हटाउनुहोस्','Clear filters'))}</button>{collection&&<Link className="outline" href={route(lang,'literature')}>{tr(t('आजको कविता','Poem of the day'))}</Link>}</div>:<><p className="muted">{numeral(page.total,pref.neDigits)} {tr(t('कविता','poems'))}</p><div className={styles.archiveGrid}>{page.items.map(poem=><Excerpt key={poem.id} poem={poem}/>)}</div><div className="pagination"><button className="outline" disabled={page.page<=1} onClick={()=>patch({page:page.page-1})}>{tr(ui.previous)}</button><span>{numeral(page.page,pref.neDigits)} / {numeral(page.pages,pref.neDigits)}</span><button className="outline" disabled={page.page>=page.pages} onClick={()=>patch({page:page.page+1})}>{tr(ui.next)}</button></div></>}</ResourceView><KaviPolicy/></section>
@@ -187,7 +187,7 @@ function Archive({collection}:{collection:boolean}){
 function PoemPage({id}:{id?:string}){
   const {t:tr}=useEdition();
   const day=useDay();
-  const load=useCallback((signal:AbortSignal)=>{return id?poemApi.byId(id,signal):poemApi.today(signal)},[day,id]);
+  const load=useCallback((signal:AbortSignal)=>{if(!day)return Promise.resolve(null);return id?poemApi.byId(id,signal):poemApi.today(signal)},[day,id]);
   const {state,retry}=useResource(load,emptyPoem);
   return <section className={styles.literature}><p className={styles.sectionLabel}>{tr(t('साहित्य · आजको कविता','Literature · Poem of the day'))}</p><LiteratureLinks/>{state.status==='empty'?<><NoDailyPoem/><Countdown/><KaviPolicy/></>:<ResourceView state={state} retry={retry}>{poem=>poem?<Reader key={poem.id} poem={poem} daily={!id}/>:<NoDailyPoem/>}</ResourceView>}</section>
 }

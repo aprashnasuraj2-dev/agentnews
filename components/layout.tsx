@@ -6,7 +6,7 @@ import {useEdition} from './preferences';
 import {useResource} from './resource';
 import {api} from '@/lib/api';
 import {categories,text} from '@/lib/types';
-import {labels,route,ui,numeral} from '@/lib/i18n';
+import {labels,route,ui} from '@/lib/i18n';
 import {dates} from '@/lib/dates';
 const t=text;
 const subscribeClock=(cb:()=>void)=>{const timer=setInterval(cb,60000);return()=>clearInterval(timer)};const clock=()=>Math.floor(Date.now()/60000)*60000;
