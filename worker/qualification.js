@@ -37,11 +37,11 @@ export async function qualifyExactRoute(env,{platform,model,checkTools=true}={})
   if(existing&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
   const route=await exactRoute(env,String(platform||''),String(model||''));if(!route)return {status:'refused',code:'ROUTE_NOT_ELIGIBLE',calls:0};
   const started=Date.now(),chat=await one(env,route,{tool:false});let probe=null,calls=chat.calls||0;
-  if(chat.ok&&checkTools===true&&route.supports_tools===1){probe=await one(env,route,{tool:true});calls+=probe.calls||0}
-  const toolRequired=checkTools===true&&route.supports_tools===1,passed=chat.ok&&(!toolRequired||probe?.ok===true),toolsOk=toolRequired&&probe?.ok===true?1:0,now=Date.now(),expires=now+7*24*60*60*1000;
+  if(chat.ok&&checkTools===true){probe=await one(env,route,{tool:true});calls+=probe.calls||0}
+  const passed=chat.ok,toolsOk=checkTools===true&&probe?.ok===true?1:0,now=Date.now(),expires=now+7*24*60*60*1000;
   await env.DB.batch([
     env.DB.prepare("INSERT INTO provider_qualifications(platform,model_id,status,chat_ok,tools_ok,calls,qualified_at,expires_at,error_code) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(platform,model_id) DO UPDATE SET status=excluded.status,chat_ok=excluded.chat_ok,tools_ok=excluded.tools_ok,calls=excluded.calls,qualified_at=excluded.qualified_at,expires_at=excluded.expires_at,error_code=excluded.error_code").bind(route.platform,route.model_id,passed?'passed':'refused',chat.ok?1:0,toolsOk,calls,now,expires,passed?null:(probe?.code||chat.code||'QUALIFICATION_REFUSED')),
-    env.DB.prepare("UPDATE provider_models SET tools_qualified=?3 WHERE platform=?1 AND model_id=?2").bind(route.platform,route.model_id,toolsOk)
+    env.DB.prepare("UPDATE provider_models SET supports_tools=CASE WHEN ?3=1 THEN 1 ELSE supports_tools END,tools_qualified=?3 WHERE platform=?1 AND model_id=?2").bind(route.platform,route.model_id,toolsOk)
   ]);
-  return {status:passed?'passed':'refused',provider:route.platform,model:route.model_id,calls,chatVerified:chat.ok,toolCallVerified:toolsOk===1,elapsedMs:Date.now()-started,code:passed?null:(probe?.code||chat.code||'QUALIFICATION_REFUSED')};
+  return {status:passed?'passed':'refused',provider:route.platform,model:route.model_id,calls,chatVerified:chat.ok,toolCallVerified:toolsOk===1,toolCode:checkTools&&probe&&!probe.ok?probe.code:null,elapsedMs:Date.now()-started,code:passed?null:(chat.code||'QUALIFICATION_REFUSED')};
 }
