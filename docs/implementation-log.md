@@ -1,4 +1,16 @@
-# Implementation log
-- Foundation: strict compiler configuration, pinned direct dependencies, lint and build scripts.
-- Dependency resolution, transitive lockfile, production build, browser and security audit are not yet verified.
-- No live news, inference, financial feeds or newsletter delivery are claimed.
+# Implementation log — 2026-12-15
+
+## Source implementation
+- Configuration: pinned direct dependencies; Next App Router, TypeScript, Tailwind and ESLint.
+- Editorial corpus: 42 authored bilingual fictional stories across 14 categories, 12 fictional outlet profiles and 126 illustrative claim records.
+- Editorial UI: locale routes, theme/numeral preferences, date conversion, home, story pages, comparison, search/category filters, save/history and custom feed.
+- Creative UI: 7-agent deterministic Canvas player with controls, replay and bias game; 14 satire items with 3 variants each; 15 SVG cartoons with layered reveal, archives and export.
+- Extras: market chart/table, source directory, claim hub, methodology, corrections, digest, device speech, contact draft, privacy and offline pages.
+- Quality infrastructure: unit tests, browser checks at seven widths, route smoke tests and axe checks; CI workflow.
+- Security: no live external data, no credentials, no tracking, illustrative data labeled, headers, bounded public offline cache.
+
+## Release qualification
+Source changes and GitHub writes are distinct from execution evidence. A complete dependency install, generated/committed npm lockfile, zero-error TypeScript and ESLint results, passing production build, browser checks and measured Arena performance are required before a release can be called production-qualified. No such result is asserted here. The local engineering environment lacked network access to npm and GitHub. See GitHub Actions for any subsequent executed results. Do not deploy real news/inference until editorial and backend migration gates are addressed.
+
+## Remaining spec gaps
+The current implementation is a broad frontend candidate, not a certified finished product. Outstanding review includes genuine visual browser inspection, localization review by a native editor, per-component state coverage, richer independent fictional claim evidence and score methodology, live-floor diversity, camera/audio/browser edge cases, OG social card generation, expanded search/entity and regional/party filters, stronger focus/tooltip/toast primitives, installability and cache tests, and a strict production security/dependency review. Real service connections were intentionally excluded by the frontend-only scope.
