@@ -41,9 +41,9 @@ async function one(env,route,{tool=false}={}){
     return {ok:false,code:String(e?.message||e).slice(0,80),calls:1};
   }
 }
-export async function qualifyExactRoute(env,{platform,model,checkTools=true}={}){
+export async function qualifyExactRoute(env,{platform,model,checkTools=true,force=false}={}){
   const p=String(platform||''),m=String(model||''),existing=await env.DB.prepare("SELECT status,chat_ok,tools_ok,calls,qualified_at,expires_at,error_code FROM provider_qualifications WHERE platform=?1 AND model_id=?2 AND status='passed' AND chat_ok=1 AND expires_at>?3").bind(p,m,Date.now()).first();
-  if(existing&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
+  if(!force&&existing&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
   const route=await exactRoute(env,String(platform||''),String(model||''));if(!route)return {status:'refused',code:'ROUTE_NOT_ELIGIBLE',calls:0};
   const started=Date.now(),chat=await one(env,route,{tool:false});let probe=null,calls=chat.calls||0;
   if(chat.ok&&checkTools===true){probe=await one(env,route,{tool:true});calls+=probe.calls||0}
@@ -64,7 +64,7 @@ export async function qualifyGoogleBackup(env,{runId}={}){
  for(const r of candidates){
   const operationKey='google:qualify:'+r.model_id+':'+day;
   if(!await claimInvocation(env,{operationKey,runId:runId||'google_'+crypto.randomUUID(),version:'google-backup/1'}))continue;
-  try{const result=await qualifyExactRoute(env,{platform:'google',model:r.model_id,checkTools:false});await completeInvocation(env,operationKey);return result}
+  try{const result=await qualifyExactRoute(env,{platform:'google',model:r.model_id,checkTools:false,force:true});await completeInvocation(env,operationKey);return result}
   catch(e){await markInvocationUnknown(env,operationKey).catch(()=>{});return {status:'refused',reason:'qualification-failed',calls:1}}
  }
  return {status:'skipped',reason:'qualified-or-no-eligible-candidate',calls:0};
