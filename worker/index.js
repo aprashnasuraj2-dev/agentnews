@@ -143,6 +143,7 @@ async function handlePoem(env,job){
   try{
     if(await env.DB.prepare('SELECT 1 ok FROM poems WHERE published_date=?1').bind(date).first()){await finishRun(env,runId,'skipped');return}
     if(!(await hasQualifiedRoute(env))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
+    if(await env.DB.prepare("SELECT 1 ok FROM execution_fences WHERE operation_key LIKE 'poem:%:'||?1 LIMIT 1").bind(date).first()){await finishRun(env,runId,'skipped',{error:'legacy daily poem fence'});return}
     operationKey='poem:'+date;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const stories=(await env.DB.prepare("SELECT id,headline_ne,category,impact_ne FROM stories WHERE status='published' ORDER BY published_at DESC LIMIT 12").all()).results;
     // On quiet days the poet can choose an independent literary theme.
@@ -162,7 +163,9 @@ async function handleSatire(env,job){
     if(!story){if(env.__work)throw deferred('no_eligible_published_story',3600);await finishRun(env,runId,'skipped');return}
     if(story.category==='health'||/मृत्यु|हत्या|पीडित|दुर्घटना|बाढी|भूकम्प/i.test(story.headline_ne)){await finishRun(env,runId,'skipped',{error:'dignity guardrail'});return}
     if(!(await hasQualifiedRoute(env))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
-    operationKey='satire:'+(job.day||nptDate());if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
+    const satireDay=job.day||nptDate(),start=Math.floor(Date.parse(satireDay+'T00:00:00Z')/1000)-20700;
+    if(await env.DB.prepare("SELECT 1 ok FROM creative_items WHERE kind='satire' AND status='published' AND published_at>=?1 AND published_at<?2 LIMIT 1").bind(start,start+86400).first()||await env.DB.prepare("SELECT 1 ok FROM execution_fences WHERE operation_key LIKE 'satire:%:'||?1 LIMIT 1").bind(satireDay).first()){await finishRun(env,runId,'skipped',{error:'legacy daily satire fence or publication'});return}
+    operationKey='satire:'+satireDay;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const x=await createSatire(env,story),id=uid('satire');
     await env.DB.prepare(`INSERT INTO creative_items(id,kind,story_id,title_ne,body_ne,metadata_json,status,published_at,provider,model,agent_version) VALUES(?1,'satire',?2,?3,?4,?5,'published',?6,?7,?8,?9)`).bind(id,story.id,x.title_ne,x.body_ne,JSON.stringify({tone:x.tone||'dry'}),nowSec(),x._route.provider,x._route.model,AGENT_VERSION).run();
     await completeInvocation(env,operationKey);await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:SATIRE_PLAN,subjectId:story.id,artifactId:id,status:'published',route:x._route,execution:x._receipt,sourceHashes:[]});
@@ -231,7 +234,7 @@ async function poemArchive(env,url){
 async function health(env,deep){
   const db=await env.DB.prepare('SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM poems) poems,(SELECT COUNT(*) FROM sources WHERE enabled=1) sources').first();
   const body={ok:true,service:'agentnews',version:AGENT_VERSION,domain:env.PUBLIC_ORIGIN||'https://aalochak-ai.pages.dev',database:db,server_time:new Date().toISOString(),npt_date:nptDate()};
-  if(deep){body.publication=JSON.parse(await env.PUBLIC_CACHE.get('public:manifest:v1')||'null');body.latest=await env.DB.prepare("SELECT (SELECT MAX(published_at) FROM stories WHERE status IN ('published','corrected')) story,(SELECT MAX(published_date) FROM poems) poem").first();body.sources=(await env.DB.prepare('SELECT source_id,consecutive_failures,last_status,next_attempt_at,last_success_at FROM source_health').all()).results;body.qualifications=(await env.DB.prepare('SELECT platform,model_id,status,expires_at FROM provider_qualifications ORDER BY expires_at DESC LIMIT 30').all()).results;body.providers=await providerStatus(env);body.research=await researchStatus(env)}return j(body,200,{'cache-control':'no-store'});
+  if(deep){body.publication=JSON.parse(await env.PUBLIC_CACHE.get('public:manifest:v1')||'null');body.latest=await env.DB.prepare("SELECT (SELECT MAX(published_at) FROM stories WHERE status IN ('published','corrected')) story,(SELECT MAX(published_date) FROM poems) poem").first();body.sources=(await env.DB.prepare('SELECT source_id,consecutive_failures,last_status,next_attempt_at,last_success_at FROM source_health').all()).results;body.qualifications=(await env.DB.prepare('SELECT platform,model_id,status,expires_at FROM provider_qualifications ORDER BY expires_at DESC LIMIT 30').all()).results;body.providers=await providerStatus(env);body.research=await researchStatus(env);body.durable_work=(await env.DB.prepare('SELECT state,COUNT(*) count FROM newsroom_work GROUP BY state ORDER BY state').all()).results}return j(body,200,{'cache-control':'no-store'});
 }
 export default{
   async fetch(request,env,ctx){
