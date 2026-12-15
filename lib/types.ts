@@ -16,4 +16,10 @@ export type AgentEvent = {id:number;at:number;agent:AgentId;message:Text;kind:'c
 export type Intensity = 'mild'|'medium'|'spicy';
 export type FunItem = {id:string;storyId:string;format:'roast'|'reality'|'horoscope'|'bingo';takes:Record<Intensity,Text>;demo:true};
 export type Cartoon = {id:string;date:string;storyId:string;title:Text;caption:Text;symbolism:Text;motif:'budget'|'roads'|'internet'|'school'|'water'|'market'|'clinic'|'tourism'|'energy'|'books'|'jobs'|'sport'|'film'|'trade'|'forest';demo:true};
+// Interface copy follows the selected locale; authored editorial copy follows its own language.
 export const text = (ne:string,en:string):Text=>({ne,en});
+export type EditorialText = Text & {readonly contentLanguage:'ne'};
+export const editorialText = (ne:string,en=ne):EditorialText=>({ne,en,contentLanguage:'ne'});
+export function localizeText(value:Text,locale:Language):string{
+  return 'contentLanguage' in value && value.contentLanguage==='ne' ? value.ne : value[locale];
+}

@@ -1,4 +1,4 @@
-import {text as t,type Category,type Story,type Text} from '../types';
+import {editorialText as t,type Category,type Story,type Text} from '../types';
 import {outlets} from './outlets';
 type Row=[Category,string,string,string,string,string,string,string,string,string,string];
 const rows:Row[]=[

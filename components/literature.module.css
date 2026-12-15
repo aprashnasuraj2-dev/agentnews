@@ -33,7 +33,7 @@
 .stanzaBreak{height:1.15em}
 .listen,.actions,.note,.policy{border-top:1px solid var(--line);padding:24px 0 0;margin-top:24px;min-width:0}
 .listen h2,.actions h2,.note h2,.policy h2{font-size:clamp(1.2rem,2vw,1.5rem);line-height:1.5}
-.actions .controls+.controls{margin-top:10px}
+.actions :global(.controls)+:global(.controls){margin-top:10px}
 .note a{color:var(--brand);text-decoration:underline;text-underline-offset:3px}
 .note ul,.policy ul{list-style:disc;padding-inline-start:1.4rem}
 .note li,.policy li{margin-bottom:10px;line-height:1.8}
@@ -61,5 +61,7 @@
 .calendarDay:hover{border-color:var(--brand)}
 .unavailableDay{color:var(--muted)}
 .archiveGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-@media(max-width:639px){.archiveGrid{grid-template-columns:1fr}.reader{padding:16px}.toolbar{justify-content:flex-start}.toolbar .controls{width:100%}.fontControl{max-width:100%}.verses{font-size:min(var(--verse-size),32px)}.calendar{padding:6px}.calendar th{font-size:.68rem}.links{justify-content:flex-start}.excerpt{padding:16px}}
+@media(max-width:639px){.archiveGrid{grid-template-columns:1fr}.reader{padding:16px}.toolbar{justify-content:flex-start}.toolbar :global(.controls){width:100%}.fontControl{max-width:100%}.verses{font-size:min(var(--verse-size),32px)}.calendar{padding:6px}.calendar th{font-size:.68rem}.links{justify-content:flex-start}.excerpt{padding:16px}}
 @media(prefers-reduced-motion:reduce){.line{animation:none!important;transition:none!important;transform:none!important}}
+
+.contentLanguage{font-size:.88rem;color:var(--muted);line-height:1.7}

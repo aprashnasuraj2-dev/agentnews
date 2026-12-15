@@ -6,7 +6,7 @@ import {useCallback,useEffect,useId,useRef,useState,useSyncExternalStore,type CS
 import {useEdition} from './preferences';
 import {ResourceView,useResource} from './resource';
 import {SectionHead} from './editorial';
-import {text as t,type Language,type Page} from '@/lib/types';
+import {text as t,type Language} from '@/lib/types';
 import {stories} from '@/lib/data/stories';
 import {route,numeral,ui} from '@/lib/i18n';
 import {themes,moods,themeNames,moodNames,kaviGuardrails,poems,createPoemApi,kathmanduPoemDate,getNextPoem,poemReleaseTime,type Poem,type PoemMood,type PoemTheme,type ArchiveQuery} from '@/lib/literature';
@@ -17,7 +17,7 @@ const subscribeClock=(notify:()=>void)=>{const timer=setInterval(notify,1000);re
 const currentSecond=()=>Math.floor(Date.now()/1000)*1000;
 const currentDay=()=>kathmanduPoemDate();
 const emptyPoem=(p:Poem|null)=>p===null;
-const emptyPage=(_p:Page<Poem>)=>false;
+const emptyPage=()=>false;
 const readKey='aalochak-poem-collection-v1';
 const storageEvent='aalochak-poem-collection';
 const readSaved=()=>{try{return localStorage.getItem(readKey)??'[]'}catch{return '[]'}};
@@ -58,7 +58,7 @@ function LiteratureLinks(){
 }
 function Excerpt({poem}:{poem:Poem}){
   const {lang,t:tr}=useEdition();
-  return <article className={styles.excerpt}><Attribution poem={poem}/><div className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</div><h3 lang="ne">{poem.titleNe}</h3>{lang==='en'&&<p lang="en" className={styles.translationTitle}>{poem.titleEn}</p>}<div className={styles.excerptLines} lang="ne">{poem.linesNe.filter(Boolean).slice(0,4).map((line,i)=><p key={i}>{line}</p>)}</div><Link className="primary" href={route(lang,'literature/'+poem.id)}>{tr(t('पूरा कविता पढ्नुहोस्','Read full poem'))} →</Link></article>
+  return <article className={styles.excerpt}><Attribution poem={poem}/><div className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</div><h3 lang="ne">{poem.titleNe}</h3><div className={styles.excerptLines} lang="ne">{poem.linesNe.filter(Boolean).slice(0,4).map((line,i)=><p key={i}>{line}</p>)}</div><Link className="primary" href={route(lang,'literature/'+poem.id)}>{tr(t('पूरा कविता पढ्नुहोस्','Read full poem'))} →</Link></article>
 }
 function NoDailyPoem(){
   const {lang,t:tr}=useEdition();
@@ -71,19 +71,14 @@ export function PoemHome(){
   const {state,retry}=useResource(load,emptyPoem);
   return <section><SectionHead title={t('साहित्य · आजको कविता','Literature · Poem of the day')} href="literature"/><div className={styles.homeCard}><MountainRule/>{state.status==='empty'?<NoDailyPoem/>:<ResourceView state={state} retry={retry}>{poem=>poem?<Excerpt poem={poem}/>:<NoDailyPoem/>}</ResourceView>}<Countdown/><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट · स्वतन्त्र साहित्यिक स्वर','Kavi Agent · an independent literary voice'))}</p></div></section>
 }
-type Display='ne'|'en'|'both';
-function Verses({poem,display,size,reveal,animate=true}:{poem:Poem;display:Display;size:number;reveal:number;animate?:boolean}){
+function Verses({poem,size,reveal,animate=true}:{poem:Poem;size:number;reveal:number;animate?:boolean}){
   const reduced=useReducedMotion();
-  const editions:Language[]=display==='both'?['ne','en']:[display];
-  return <div className={styles.verses} style={{'--verse-size':size+'px'} as CSSProperties}>{editions.map(language=>{
-    const lines=language==='ne'?poem.linesNe:poem.linesEn;
-    return <section className={styles.verseEdition} key={language} lang={language} aria-label={language==='ne'?'नेपाली कविता':'English translation'}>{display==='both'&&<h3 className={styles.translationTitle}>{language==='ne'?'मूल नेपाली कविता':'English translation'}</h3>}<div key={reveal}>{lines.map((line,i)=>line?<motion.p key={i} className={styles.line} initial={animate&&!reduced?{opacity:0,y:3}:false} animate={{opacity:1,y:0}} transition={{duration:reduced||!animate?0:.32,delay:reduced||!animate?0:i*.11}}>{line}</motion.p>:<div key={i} className={styles.stanzaBreak} aria-hidden="true"/>)}</div></section>
-  })}</div>
+  return <div className={styles.verses} style={{'--verse-size':size+'px'} as CSSProperties}><section className={styles.verseEdition} lang="ne" aria-label="नेपाली कविता"><div key={reveal}>{poem.linesNe.map((line,i)=>line?<motion.p key={i} className={styles.line} initial={animate&&!reduced?{opacity:0,y:3}:false} animate={{opacity:1,y:0}} transition={{duration:reduced||!animate?0:.32,delay:reduced||!animate?0:i*.11}}>{line}</motion.p>:<div key={i} className={styles.stanzaBreak} aria-hidden="true"/>)}</div></section></div>
 }
 type AudioStatus='idle'|'speaking'|'paused'|'finished'|'unavailable'|'error';
 const voiceSubscribe=(fn:()=>void)=>{if(typeof speechSynthesis==='undefined')return()=>{};speechSynthesis.addEventListener('voiceschanged',fn);return()=>speechSynthesis.removeEventListener('voiceschanged',fn)};
 const voiceSnapshot=()=>typeof speechSynthesis==='undefined'?'':speechSynthesis.getVoices().map(v=>v.voiceURI+'|'+v.lang).join(';');
-function Listen({poem,language}:{poem:Poem;language:Language}){
+function Listen({poem}:{poem:Poem}){
   const {t:tr}=useEdition();
   const [status,setStatus]=useState<AudioStatus>('idle');
   const [rate,setRate]=useState(.85);
@@ -93,10 +88,10 @@ function Listen({poem,language}:{poem:Poem;language:Language}){
   function stop(){if(active.current){active.current.onend=null;active.current.onerror=null;active.current=null}if(typeof speechSynthesis!=='undefined')speechSynthesis.cancel();setStatus('idle')}
   function play(){
     if(typeof speechSynthesis==='undefined'){setStatus('unavailable');return}
-    const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().split('-')[0]===language);
+    const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().split('-')[0]==='ne');
     if(!voice){setStatus('unavailable');return}
     stop();
-    const utterance=new SpeechSynthesisUtterance((language==='ne'?poem.linesNe:poem.linesEn).join('\n'));
+    const utterance=new SpeechSynthesisUtterance(poem.linesNe.join('\n'));
     utterance.voice=voice;utterance.lang=voice.lang;utterance.rate=rate;
     active.current=utterance;
     utterance.onend=()=>{if(active.current===utterance){active.current=null;setStatus('finished')}};
@@ -105,25 +100,25 @@ function Listen({poem,language}:{poem:Poem;language:Language}){
   }
   function pause(){if(status==='speaking'){speechSynthesis.pause();setStatus('paused')}else if(status==='paused'){speechSynthesis.resume();setStatus('speaking')}}
   const busy=status==='speaking'||status==='paused';
-  const messages:Record<AudioStatus,ReturnType<typeof t>>={idle:t('उपकरणको आवाज प्रयोग हुन्छ।','Uses your device’s speech voice.'),speaking:t('कविता सुनाइँदैछ।','Reading aloud.'),paused:t('पाठ रोकिएको छ।','Playback paused.'),finished:t('कविता पाठ सकियो।','Reading completed.'),unavailable:t('यस भाषाको आवाज उपलब्ध छैन। लिखित कविता माथि पढ्न सक्नुहुन्छ।','A voice for this language is unavailable. You can read the poem above.'),error:t('आवाज चलाउन सकिएन। फेरि प्रयास गर्नुहोस् वा कविता पढ्नुहोस्।','Audio failed. Try again or read the poem above.')};
-  return <section className={styles.listen}><h2>{tr(t('कविता सुन्नुहोस्','Listen to the poem'))}</h2><div className="controls"><button className="primary" onClick={play} disabled={busy}>{tr(t('सुन्नुहोस्','Listen'))} · {language==='ne'?'नेपाली':'English'}</button><button className="outline" onClick={pause} disabled={!busy}>{status==='paused'?tr(t('जारी राख्नुहोस्','Resume')):tr(t('रोक्नुहोस्','Pause'))}</button><button className="outline" disabled={!busy} onClick={stop}>{tr(t('बन्द गर्नुहोस्','Stop'))}</button><label>{tr(t('गति','Speed'))} <select value={rate} disabled={busy} onChange={e=>setRate(Number(e.target.value))}>{[.7,.85,1,1.15].map(v=><option key={v} value={v}>{v}×</option>)}</select></label></div><p className="muted" role="status">{tr(messages[status])}</p></section>
+  const messages:Record<AudioStatus,ReturnType<typeof t>>={idle:t('उपकरणको आवाज प्रयोग हुन्छ।','Uses your device’s speech voice.'),speaking:t('कविता सुनाइँदैछ।','Reading aloud.'),paused:t('पाठ रोकिएको छ।','Playback paused.'),finished:t('कविता पाठ सकियो।','Reading completed.'),unavailable:t('नेपाली आवाज उपलब्ध छैन। लिखित कविता माथि पढ्न सक्नुहुन्छ।','A Nepali speech voice is unavailable. You can read the poem above.'),error:t('आवाज चलाउन सकिएन। फेरि प्रयास गर्नुहोस् वा कविता पढ्नुहोस्।','Audio failed. Try again or read the poem above.')};
+  return <section className={styles.listen}><h2>{tr(t('कविता सुन्नुहोस्','Listen to the poem'))}</h2><div className="controls"><button className="primary" onClick={play} disabled={busy}>{tr(t('सुन्नुहोस्','Listen'))} · <span lang="ne">नेपाली</span></button><button className="outline" onClick={pause} disabled={!busy}>{status==='paused'?tr(t('जारी राख्नुहोस्','Resume')):tr(t('रोक्नुहोस्','Pause'))}</button><button className="outline" disabled={!busy} onClick={stop}>{tr(t('बन्द गर्नुहोस्','Stop'))}</button><label>{tr(t('गति','Speed'))} <select value={rate} disabled={busy} onChange={e=>setRate(Number(e.target.value))}>{[.7,.85,1,1.15].map(v=><option key={v} value={v}>{v}×</option>)}</select></label></div><p className="muted" role="status">{tr(messages[status])}</p></section>
 }
-async function makeShareCard(poem:Poem,language:Language):Promise<Blob>{
+async function makeShareCard(poem:Poem):Promise<Blob>{
   await document.fonts.ready;
   const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=630;
   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Canvas unavailable');
   const css=getComputedStyle(document.documentElement);
-  const serif=css.getPropertyValue(language==='ne'?'--font-ne-serif':'--font-serif').trim()||'serif';
-  const sans=css.getPropertyValue(language==='ne'?'--font-ne-sans':'--font-sans').trim()||'sans-serif';
+  const serif=css.getPropertyValue('--font-ne-serif').trim()||'serif';
+  const sans=css.getPropertyValue('--font-ne-sans').trim()||'sans-serif';
   ctx.fillStyle='#f7f4ed';ctx.fillRect(0,0,1200,630);
   ctx.strokeStyle='#b51030';ctx.lineWidth=3;ctx.strokeRect(26,26,1148,578);
   ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillStyle='#76520b';ctx.font='22px '+sans;ctx.fillText(language==='ne'?'आलोचक साहित्य · कवि एजेन्ट':'AALOCHAK LITERATURE · KAVI AGENT',600,65);
+  ctx.fillStyle='#76520b';ctx.font='22px '+sans;ctx.fillText('आलोचक साहित्य · कवि एजेन्ट',600,65);
   ctx.strokeStyle='#8b9992';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(110,118);for(const [x,y] of [[210,99],[300,116],[400,75],[475,112],[550,95],[650,118],[770,72],[860,110],[960,94],[1090,118]])ctx.lineTo(x,y);ctx.stroke();
-  const title=language==='ne'?poem.titleNe:poem.titleEn;
+  const title=poem.titleNe;
   let titleSize=48;ctx.font='bold '+titleSize+'px '+serif;while(ctx.measureText(title).width>1000&&titleSize>20){titleSize-=2;ctx.font='bold '+titleSize+'px '+serif}
   ctx.fillStyle='#101d31';ctx.fillText(title,600,170);
-  const source=(language==='ne'?poem.linesNe:poem.linesEn).filter(Boolean).slice(0,4);
+  const source=poem.linesNe.filter(Boolean).slice(0,4);
   function wrap(line:string){const out:string[]=[];let current='';for(const word of line.split(/\s+/)){const candidate=current?current+' '+word:word;if(current&&ctx!.measureText(candidate).width>1000){out.push(current);current=word}else current=candidate}if(current)out.push(current);return out}
   let font=36;ctx.font=font+'px '+serif;let lines=source.flatMap(wrap);while(lines.length*font*1.6>280&&font>18){font-=2;ctx.font=font+'px '+serif;lines=source.flatMap(wrap)}
   const gap=font*1.6,first=355-(lines.length-1)*gap/2;
@@ -131,41 +126,39 @@ async function makeShareCard(poem:Poem,language:Language):Promise<Blob>{
   ctx.fillStyle='#526071';ctx.font='19px '+sans;ctx.fillText('AI-written original poem · DEMO DATA · '+poem.date,600,565);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Image export failed')),'image/png'));
 }
-function PoemActions({poem,language}:{poem:Poem;language:Language}){
-  const {t:tr}=useEdition();
+function PoemActions({poem}:{poem:Poem}){
+  const {lang,t:tr}=useEdition();
   const {ids,toggle}=useCollection();
   const [reaction,setReaction]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const reactions=[['moved',t('मन छोयो','Moved')],['thoughtful',t('सोच्न बाध्य बनायो','Thoughtful')],['hopeful',t('आशा जाग्यो','Hopeful')]] as const;
-  const content=[language==='ne'?poem.titleNe:poem.titleEn,...(language==='ne'?poem.linesNe:poem.linesEn),'AI-written original poem · DEMO DATA · '+poem.date].join('\n');
+  const content=[poem.titleNe,...poem.linesNe,'AI-written original poem · DEMO DATA · '+poem.date].join('\n');
   async function copy(value:string){try{await navigator.clipboard.writeText(value);setNotice(tr(t('प्रतिलिपि भयो।','Copied.')))}catch{setNotice(tr(t('प्रतिलिपि गर्न सकिएन। कविता छानेर आफैँ प्रतिलिपि गर्न सक्नुहुन्छ।','Copy unavailable. Select the poem text to copy it manually.')))}}
   async function card(){
     setBusy(true);
     try{
-      const blob=await makeShareCard(poem,language);
+      const blob=await makeShareCard(poem);
       const url=URL.createObjectURL(blob);
-      const anchor=document.createElement('a');anchor.href=url;anchor.download=poem.id+'-'+language+'.png';
+      const anchor=document.createElement('a');anchor.href=url;anchor.download=poem.id+'-ne.png';
       document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
       setNotice(tr(t('साझा गर्न मिल्ने चित्र तयार भयो।','Share card downloaded.')));
     }catch{setNotice(tr(t('चित्र बनाउन सकिएन।','Unable to create the share card.')))}finally{setBusy(false)}
   }
-  return <section className={styles.actions}><h2>{tr(t('यो कविताले तपाईंलाई कस्तो अनुभूति दियो?','How did this poem make you feel?'))}</h2><div className="controls">{reactions.map(([id,label])=><button className="outline" key={id} aria-pressed={reaction===id} onClick={()=>setReaction(old=>old===id?'':id)}>{tr(label)}{reaction===id?' ✓':''}</button>)}</div><div className="controls"><button className="outline" aria-pressed={ids.includes(poem.id)} onClick={()=>setNotice(toggle(poem.id)?tr(ids.includes(poem.id)?t('सङ्ग्रहबाट हटाइयो।','Removed from collection.'):t('मेरो सङ्ग्रहमा सुरक्षित भयो।','Saved to my collection.')):tr(t('सुरक्षित गर्न सकिएन।','Unable to save.')))}>{tr(t('मेरो सङ्ग्रहमा राख्नुहोस्','Save to my collection'))}{ids.includes(poem.id)?' ✓':''}</button><button className="outline" onClick={()=>void copy(content)}>{tr(t('कविता प्रतिलिपि','Copy poem'))}</button><button className="outline" onClick={()=>void copy(location.origin+'/ne/literature/'+poem.id)}>{tr(t('साझा लिङ्क','Copy share link'))}</button><button className="outline" onClick={()=>void card()} disabled={busy}>{busy?tr(t('चित्र बन्दैछ','Creating card')):tr(t('साझा चित्र डाउनलोड','Download share card'))}</button></div><p className="muted">{tr(t('साझा चित्र: पहिलो चार पङ्क्ति, शीर्षक, मिति र एआई परिचयसहित १२०० × ६३० PNG।','Share image: 1200 × 630 PNG with four opening lines, title, date and AI attribution.'))}</p><p role="status" className="muted">{notice}</p></section>
+  return <section className={styles.actions}><h2>{tr(t('यो कविताले तपाईंलाई कस्तो अनुभूति दियो?','How did this poem make you feel?'))}</h2><div className="controls">{reactions.map(([id,label])=><button className="outline" key={id} aria-pressed={reaction===id} onClick={()=>setReaction(old=>old===id?'':id)}>{tr(label)}{reaction===id?' ✓':''}</button>)}</div><div className="controls"><button className="outline" aria-pressed={ids.includes(poem.id)} onClick={()=>setNotice(toggle(poem.id)?tr(ids.includes(poem.id)?t('सङ्ग्रहबाट हटाइयो।','Removed from collection.'):t('मेरो सङ्ग्रहमा सुरक्षित भयो।','Saved to my collection.')):tr(t('सुरक्षित गर्न सकिएन।','Unable to save.')))}>{tr(t('मेरो सङ्ग्रहमा राख्नुहोस्','Save to my collection'))}{ids.includes(poem.id)?' ✓':''}</button><button className="outline" onClick={()=>void copy(content)}>{tr(t('कविता प्रतिलिपि','Copy poem'))}</button><button className="outline" onClick={()=>void copy(location.origin+route(lang,'literature/'+poem.id))}>{tr(t('साझा लिङ्क','Copy share link'))}</button><button className="outline" onClick={()=>void card()} disabled={busy}>{busy?tr(t('चित्र बन्दैछ','Creating card')):tr(t('साझा चित्र डाउनलोड','Download share card'))}</button></div><p className="muted">{tr(t('साझा चित्र: पहिलो चार पङ्क्ति, शीर्षक, मिति र एआई परिचयसहित १२०० × ६३० PNG।','Share image: 1200 × 630 PNG with four opening lines, title, date and AI attribution.'))}</p><p role="status" className="muted">{notice}</p></section>
 }
 function Reader({poem,daily}:{poem:Poem;daily:boolean}){
   const {lang,t:tr,pref}=useEdition();
-  const [display,setDisplay]=useState<Display>('ne');
   const [size,setSize]=useState(25);
   const [reveal,setReveal]=useState(0);
   const [reading,setReading]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null);
   const opener=useRef<HTMLButtonElement>(null);
   const slider=useId(),heading=useId();
-  const language:Language=display==='en'?'en':'ne';
   function close(){dialog.current?.close();setReading(false);opener.current?.focus()}
   function open(){if(!dialog.current)return;try{dialog.current.showModal();setReading(true)}catch{setReading(false)}}
   const related=stories.filter(s=>poem.inspiredByStoryIds.includes(s.id));
-  return <article className={styles.reader}><header className={styles.poemHeader}><MountainRule/><Attribution poem={poem}/><p className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</p><h1 id={heading} lang={language}>{language==='ne'?poem.titleNe:poem.titleEn}</h1>{display==='both'&&<p className={styles.translationTitle} lang="en">{poem.titleEn}</p>}<p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट v1.0 · पूर्वरचित नमुना','Kavi Agent v1.0 · prewritten demo'))}</p>{daily&&<Countdown/>}</header><div className={styles.toolbar}><div className="controls" role="group" aria-label={tr(t('कविताको भाषा','Poem language'))}>{(['ne','en','both'] as const).map(value=><button className="outline" key={value} aria-pressed={display===value} onClick={()=>{setDisplay(value);setReveal(n=>n+1)}}>{value==='ne'?'नेपाली':value==='en'?'English':tr(t('दुवै','Both'))}</button>)}</div><label className={styles.fontControl} htmlFor={slider}>{tr(t('अक्षरको आकार','Font size'))} · {numeral(size,pref.neDigits)}px<input id={slider} type="range" min={18} max={36} value={size} onChange={e=>setSize(Number(e.target.value))}/></label><div className="controls"><button ref={opener} className="outline" onClick={open} aria-expanded={reading}>{tr(t('पठन मोड','Reading mode'))}</button><button className="outline" onClick={()=>setReveal(n=>n+1)}>{tr(t('पङ्क्ति पुनः देखाउनुहोस्','Replay line reveal'))}</button></div></div><Verses poem={poem} display={display} size={size} reveal={reveal}/><dialog ref={dialog} className={styles.readingDialog} aria-label={tr(t('शान्त पठन मोड','Distraction-free reading mode'))} onCancel={e=>{e.preventDefault();close()}} onClose={()=>{setReading(false);opener.current?.focus()}}><div className={styles.dialogInner}><button className="outline" onClick={close}>{tr(t('पठन मोडबाट बाहिरिनुहोस्','Exit reading mode'))} · Esc</button><MountainRule/><Attribution poem={poem}/><h2 className={styles.readingTitle} lang={language}>{language==='ne'?poem.titleNe:poem.titleEn}</h2>{reading&&<Verses poem={poem} display={display} size={size} reveal={0} animate={false}/>}</div></dialog><Listen key={poem.id+language} poem={poem} language={language}/><PoemActions poem={poem} language={language}/><section className={styles.note}><h2>{tr(t('यो कविता किन?','Why this poem?'))}</h2><p>{tr(poem.inspiration)}</p><p className="muted">{tr(t('प्रेरणाका काल्पनिक समाचार विषय','Related fictional news themes'))}</p><ul>{related.map(s=><li key={s.id}><Link href={route(lang,'story/'+s.id)}>{tr(s.headline)} →</Link></li>)}</ul></section><details className={styles.note}><summary>{tr(t('कविको टिप्पणी · बिम्ब र प्रतीक','Poet’s note · imagery and symbolism'))}</summary><p>{tr(poem.poetNote)}</p></details><KaviPolicy/></article>
+  return <article className={styles.reader}><header className={styles.poemHeader}><MountainRule/><Attribution poem={poem}/><p className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</p><h1 id={heading} lang="ne">{poem.titleNe}</h1><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट v1.0 · पूर्वरचित नमुना','Kavi Agent v1.0 · prewritten demo'))}</p>{daily&&<Countdown/>}</header><div className={styles.toolbar}><span className={styles.contentLanguage}>{tr(t('कविताको भाषा','Poem language'))}: <strong lang="ne">नेपाली</strong></span><label className={styles.fontControl} htmlFor={slider}>{tr(t('अक्षरको आकार','Font size'))} · {numeral(size,pref.neDigits)}px<input id={slider} type="range" min={18} max={36} value={size} onChange={e=>setSize(Number(e.target.value))}/></label><div className="controls"><button ref={opener} className="outline" onClick={open} aria-expanded={reading}>{tr(t('पठन मोड','Reading mode'))}</button><button className="outline" onClick={()=>setReveal(n=>n+1)}>{tr(t('पङ्क्ति पुनः देखाउनुहोस्','Replay line reveal'))}</button></div></div><Verses poem={poem} size={size} reveal={reveal}/><dialog ref={dialog} className={styles.readingDialog} aria-label={tr(t('शान्त पठन मोड','Distraction-free reading mode'))} onCancel={e=>{e.preventDefault();close()}} onClose={()=>{setReading(false);opener.current?.focus()}}><div className={styles.dialogInner}><button className="outline" onClick={close}>{tr(t('पठन मोडबाट बाहिरिनुहोस्','Exit reading mode'))} · Esc</button><MountainRule/><Attribution poem={poem}/><h2 className={styles.readingTitle} lang="ne">{poem.titleNe}</h2>{reading&&<Verses poem={poem} size={size} reveal={0} animate={false}/>}</div></dialog><Listen key={poem.id} poem={poem}/><PoemActions poem={poem}/><section className={styles.note}><h2>{tr(t('यो कविता किन?','Why this poem?'))}</h2><p lang="ne">{poem.inspiration.ne}</p><p className="muted">{tr(t('प्रेरणाका काल्पनिक समाचार विषय','Related fictional news themes'))}</p><ul>{related.map(s=><li key={s.id}><Link href={route(lang,'story/'+s.id)}><span lang="ne">{s.headline.ne}</span> →</Link></li>)}</ul></section><details className={styles.note}><summary>{tr(t('कविको टिप्पणी · बिम्ब र प्रतीक','Poet’s note · imagery and symbolism'))}</summary><p lang="ne">{poem.poetNote.ne}</p></details><KaviPolicy/></article>
 }
 function Calendar({day,selected,onSelect}:{day:string;selected:string;onSelect:(date:string)=>void}){
   const {lang,t:tr,pref}=useEdition();

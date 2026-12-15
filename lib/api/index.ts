@@ -11,7 +11,7 @@ export interface NewsApi {stories(query?:Query,signal?:AbortSignal):Promise<Page
 export function queryStories(q:Query={}):Page<Story>{
  const pageSize=Number.isFinite(q.pageSize)?Math.max(1,Math.min(100,Math.floor(q.pageSize!))):9;
  const term=q.search?.normalize('NFC').trim().toLocaleLowerCase();
- const list=stories.filter(s=>(!q.category||s.category===q.category)&&(!q.outlet||s.sources.some(x=>x.outletId===q.outlet))&&(q.maxFraming===undefined||s.framing<=q.maxFraming)&&(!q.days||Date.parse(s.date)>=Date.parse(stories[0].date)-q.days*86400000)&&(!term||[s.headline,s.summary,s.analysis,...s.entities].some(x=>Object.values(x).some(v=>v.normalize('NFC').toLocaleLowerCase().includes(term)))));
+ const list=stories.filter(s=>(!q.category||s.category===q.category)&&(!q.outlet||s.sources.some(x=>x.outletId===q.outlet))&&(q.maxFraming===undefined||s.framing<=q.maxFraming)&&(!q.days||Date.parse(s.date)>=Date.parse(stories[0].date)-q.days*86400000)&&(!term||[s.headline,s.summary,s.analysis,...s.entities].some(x=>[x.ne,x.en].some(v=>v.normalize('NFC').toLocaleLowerCase().includes(term)))));
  list.sort((a,b)=>q.sort==='coverage'?b.sources.length-a.sources.length:q.sort==='controversy'?b.controversy-a.controversy:Date.parse(b.date)-Date.parse(a.date));
  const pages=Math.max(1,Math.ceil(list.length/pageSize)),page=Math.min(pages,Number.isFinite(q.page)?Math.max(1,Math.floor(q.page!)):1);
  return {items:list.slice((page-1)*pageSize,page*pageSize),total:list.length,page,pageSize,pages};

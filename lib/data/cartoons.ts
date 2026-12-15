@@ -1,4 +1,4 @@
-import {text as t,type Cartoon} from '../types';
+import {editorialText as t,type Cartoon} from '../types';
 type Row=[number,Cartoon['motif'],string,string,string,string,string,string];
 const rows:Row[]=[
 [1,'budget','हिसाबको चस्मा','The ledger lens','खर्च देखियो, प्रमाण कहाँ?','Spending visible, evidence where?','चस्माले बजेटको देखिने अङ्क र नदेखिने प्रमाणबीचको दूरी जनाउँछ।','The lens represents the gap between visible budget numbers and missing evidence.'],

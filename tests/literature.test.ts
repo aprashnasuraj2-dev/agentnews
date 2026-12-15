@@ -13,9 +13,12 @@ test('14 unique original demo records, aligned translations, valid story referen
     assert.equal(p.isDemo,true);
     assert.ok(themes.includes(p.theme));assert.ok(moods.includes(p.mood));
     assert.match(p.titleNe,/[\u0900-\u097f]/);
-    assert.equal(p.linesNe.length,p.linesEn.length);
     assert.ok(p.linesNe.filter(Boolean).length>=8);
-    p.linesNe.forEach((line,i)=>assert.equal(Boolean(line),Boolean(p.linesEn[i])));
+    const translation=p.linesEn;
+    if(translation){
+      assert.equal(p.linesNe.length,translation.length);
+      p.linesNe.forEach((line,i)=>assert.equal(Boolean(line),Boolean(translation[i])));
+    }
     for(const id of p.inspiredByStoryIds)assert.ok(stories.some(s=>s.id===id));
   }
 });

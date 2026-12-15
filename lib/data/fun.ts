@@ -1,4 +1,4 @@
-import {text as t,type FunItem,type Intensity} from '../types';
+import {editorialText as t,type FunItem,type Intensity} from '../types';
 type Row=[number,FunItem['format'],string,string,string,string,string,string];
 const rows:Row[]=[
 [1,'roast','खर्चको ढोका खुल्यो, अब हिसाब भेटियोस्।','The door to spending is open; now let us find the ledger.','ड्यासबोर्ड खुल्यो, जवाफ अझै लोड हुँदैछ।','The dashboard is open; the answers are still loading.','हिसाब खोज्ने नागरिकलाई ड्यासबोर्डको होइन, खजाना नक्साको खाँचो परेछ।','Citizens looking for the ledger seem to need a treasure map, not a dashboard.'],
