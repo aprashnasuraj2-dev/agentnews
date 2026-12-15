@@ -220,7 +220,7 @@ async function handleTick(env,job){
 }
 async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function handleReleaseProbe(env,job){
- if(job.release!==RELEASE_PROBE_ID||!RELEASE_PROBE_KINDS.includes(job.kind))return;
+ if(env.RELEASE_PROBES_ENABLED!=='true'||job.release!==RELEASE_PROBE_ID||!RELEASE_PROBE_KINDS.includes(job.kind))return;
  if(!env.__work){await persistWork(env,job);return pumpWork(env)}
  const runId=await startRun(env,'release_probe_'+job.kind,'release-probe',{release:job.release,kind:job.kind}),operationKey='release-probe:'+job.release+':'+job.kind;
  if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified route'});throw deferred('no_qualified_route',3600)}
