@@ -1,0 +1,1 @@
+export default function Loading(){return <div className="resource-state" role="status"><p>सामग्री आउँदैछ · Loading edition</p><div className="skeleton-line"/><div className="skeleton-line"/><div className="skeleton-line"/></div>}
