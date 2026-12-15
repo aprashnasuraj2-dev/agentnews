@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error Worker JavaScript module
-import {honorificViolation,assertPublicNepali,repairPublicNepali,editorialPurpose,NEPALI_EDITORIAL_POLICY} from '../worker/nepali-editorial.js';
+import {honorificViolation,assertPublicNepali,repairPublicNepali,repairNewsroomLexicon,editorialPurpose,NEPALI_EDITORIAL_POLICY} from '../worker/nepali-editorial.js';
 // @ts-expect-error Worker JavaScript module
 import {unsupportedNumericTokens} from '../worker/editorial.js';
 
@@ -33,4 +33,11 @@ test('numeric provenance rejects invented public dates and amounts',()=>{
  assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'९० हजार घटना उल्लेख छन्',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},'over 90,000 cases were reported'),[]);
  assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'१.६९ अर्ब रुपैयाँ',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},'Rs1.69 billion'),[]);
  assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'९० प्रतिशत बढ्यो',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},'90,000 cases'),['90']);
+});
+
+test('newsroom lexicon normalizes common English and Hindi calques without touching evidence fields',()=>{
+ assert.equal(repairNewsroomLexicon('G20मा एनर्जी एवँ AI को बाजार बारे'), 'जी–२०मा ऊर्जा र एआईको बजार बारे');
+ const x=repairPublicNepali({summary_ne:'वैश्विक एनर्जी बाजारमा निवेशको संभावना',evidence:[{excerpt:'G20 Energy AI market'}]});
+ assert.equal(x.summary_ne,'विश्वव्यापी ऊर्जा बजारमा लगानीको सम्भावना');
+ assert.equal(x.evidence[0].excerpt,'G20 Energy AI market');
 });
