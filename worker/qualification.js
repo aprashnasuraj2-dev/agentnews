@@ -2,7 +2,7 @@
 // Exact-route qualification. Two calls maximum, no retry and no fallback.
 // Derived from the bounded qualification pattern used in SUTRA VideoJ.
 
-import {exactRoute,admitRoute,settleRoute,failRoute,markRouteSuccess,markRouteFailureUsage} from './control-plane.js';
+import {exactRoute,admitRoute,settleRoute,failRoute,markRouteFailureUsage} from './control-plane.js';
 
 const TOOL_PROMPT='For this capability test, call the supplied check tool exactly once with value ready. Do not answer in prose.';
 const CHAT_PROMPT='Reply with OK only.';
@@ -25,7 +25,7 @@ async function one(env,route,{tool=false}={}){
       let args;try{args=JSON.parse(String(calls[0].function.arguments||''))}catch{throw new Error('TOOL_ARGS')}
       if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==1||args.value!=='ready')throw new Error('TOOL_ARGS');
     }else if(!String(m.content||'').trim())throw new Error('CHAT_EMPTY');
-    const u=usage(data);await settleRoute(env,lease,{promptTokens:u.prompt_tokens||0,completionTokens:u.completion_tokens||0});await markRouteSuccess(env,route,u,status,latency);
+    const u=usage(data);await settleRoute(env,lease,{promptTokens:u.prompt_tokens||0,completionTokens:u.completion_tokens||0});
     return {ok:true,calls:1,usage:{prompt_tokens:u.prompt_tokens||0,completion_tokens:u.completion_tokens||0}};
   }catch(e){
     const latency=Date.now()-start;try{await failRoute(env,route,lease,{status:599,errorText:String(e?.message||e)});await markRouteFailureUsage(env,route,599,latency)}catch{}
