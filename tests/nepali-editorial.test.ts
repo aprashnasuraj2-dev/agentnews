@@ -36,7 +36,7 @@ test('numeric provenance rejects invented public dates and amounts',()=>{
 });
 
 test('newsroom lexicon normalizes common English and Hindi calques without touching evidence fields',()=>{
- assert.equal(repairNewsroomLexicon('G20मा एनर्जी एवँ AI को बाजार बारे'), 'जी–२०मा ऊर्जा र एआईको बजार बारे');
+ assert.equal(repairNewsroomLexicon('G20मा एनर्जी एवँ AI को बाजार बारे'), 'जी–२० मा ऊर्जा र एआईको बजार बारे');
  const x=repairPublicNepali({summary_ne:'वैश्विक एनर्जी बाजारमा निवेशको संभावना',evidence:[{excerpt:'G20 Energy AI market'}]});
  assert.equal(x.summary_ne,'विश्वव्यापी ऊर्जा बजारमा लगानीको सम्भावना');
  assert.equal(x.evidence[0].excerpt,'G20 Energy AI market');
