@@ -16,7 +16,7 @@ export function parseJsonObject(raw){
 }
 export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,purpose='editorial',signal}={}){
   const requiresTools=Array.isArray(tools)&&tools.length>0,candidates=await routeCandidates(env,{requiresTools,max:16}),decisions=[],attempts=Math.min(maxAttempts(env),candidates.length);
-  if(!attempts)throw new Error(requiresTools?'No tool-qualified free route is available.':'No free route is available.');
+  if(!attempts){const e=new Error(requiresTools?'No tool-qualified free route is available.':'No qualified free route is available.');e.code='NO_QUALIFIED_ROUTE';throw e;}
   const est=estimateTokens(messages,maxTokens);
   for(let i=0;i<attempts;i++){
     const route=candidates[i],admission=await admitRoute(env,route,{estimatedTokens:est});
