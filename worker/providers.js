@@ -23,7 +23,10 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
  const requiresTools=Array.isArray(tools)&&tools.length>0,history=env.__work?(await env.DB.prepare('SELECT provider,model,purpose FROM newsroom_inference_attempts WHERE work_id=?1 ORDER BY started_at').bind(env.__work.id).all()).results:[],trace=env.__trace||[];
  const court=purpose.startsWith('court:'),stageHistory=court?history.filter(x=>x.purpose===purpose):history;
  if(history.length>=(court?8:MAX_DURABLE_DISPATCHES)||stageHistory.length>=MAX_DURABLE_DISPATCHES){const e=new Error('bounded inference attempts exhausted');e.code='INFERENCE_ATTEMPT_LIMIT';throw e}
- const candidates=orderRoutes(await routeCandidates(env,{requiresTools,max:16}),[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
+ const rawCandidates=await routeCandidates(env,{requiresTools,max:16}),structuredEditorial=Boolean(validate)&&!requiresTools;
+ const providerRank=p=>p==='groq'?0:p==='nvidia'?1:p==='kilo'?2:p==='google'?3:4;
+ const preferred=structuredEditorial?[...rawCandidates].sort((a,b)=>providerRank(a.platform)-providerRank(b.platform)):rawCandidates;
+ const candidates=orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
  let dispatched=0,lastError=null;
  for(const route of candidates){
   if(dispatched>=limit||signal?.aborted)break;
