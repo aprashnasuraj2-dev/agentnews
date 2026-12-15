@@ -19,3 +19,8 @@ The current implementation is a broad frontend candidate, not a certified finish
 - Initial comparison: 76 changed files in 10 implementation commits. A static import-reference scan read 65 source/configuration files, checked 213 references and found no missing local paths or undeclared external packages. This is not TypeScript compilation or runtime testing.
 - Confirmed 42 story rows, 14 satire rows and 15 cartoon rows from the committed files.
 - CI run 49498177383 failed during checkout (remote commit ref could not be fetched). No dependency installation, compile, lint, unit, or browser tests executed; audit also failed because no lockfile was available. Updated the checkout to resolve the event ref and verify the actual revision before any build, and gated audit on a lockfile. The new workflow result remains unverified.
+
+## Literature and content-language policy
+- Added fourteen prewritten demo poems, a Kathmandu-date adapter, archive and collection, original Nepali reading mode, speech playback, reactions, export and literary guardrails.
+- Revised the original bilingual-content design: the selected interface locale controls labels, not authored editorial text. News, creative work and poem audio use Nepali originals. English fixture text remains available internally; future editorial records need not have a distinct English translation.
+- Added unit and browser regression tests for publication dates and language switching. These tests have been authored but not executed in this environment. Previous CI runs were blocked before compilation by Git checkout. Runtime, layout, speech and image export verification remain outstanding.

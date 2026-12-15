@@ -1,4 +1,4 @@
-import {text,type AgentId,type AgentEvent,type Story,type AgentState,type Text} from '@/lib/types';
+import {text,editorialText,type AgentId,type AgentEvent,type Story,type AgentState,type Text} from '@/lib/types';
 export const duration=42000;
 export const agents:ReadonlyArray<{id:AgentId;name:Text;color:string;x:number;y:number;icon:string}>=[
 {id:'sankalak',name:text('सङ्कलक','Sankalak'),color:'#80b9ed',x:178,y:145,icon:'▤'},
@@ -14,8 +14,8 @@ const kinds:AgentEvent['kind'][]=['collect','cluster','verify','critique','satir
 export function makeTimeline(story:Story):AgentEvent[]{return [
  text('काल्पनिक स्रोतका शीर्षक सङ्कलन गरियो।','Collected fictional source headlines.'),
  text('एउटै विषयका नमुना समाचार समूहबद्ध गरियो।','Clustered fictional coverage of the same issue.'),
- text('आवश्यक प्रमाण छुट्याइयो: '+story.missing.ne,'Evidence needed: '+story.missing.en),
- text(story.analysis.ne,story.analysis.en),
+ editorialText('आवश्यक प्रमाण छुट्याइयो: '+story.missing.ne,'Evidence needed: '+story.missing.en),
+ editorialText(story.analysis.ne,story.analysis.en),
  text('नीति र कार्यमा केन्द्रित व्यङ्ग्यको मस्यौदा तयार।','Drafted satire focused on policy and actions.'),
  text('सम्पादकीय चित्रको प्रतीक चयन गरियो।','Selected symbols for an editorial illustration.'),
  text('नमुना विश्लेषण प्रकाशित; वास्तविक तथ्य परीक्षण भएको छैन।','Published the simulation; no real-world verification.')
