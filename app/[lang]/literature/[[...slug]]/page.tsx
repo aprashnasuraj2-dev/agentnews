@@ -1,6 +1,7 @@
 import {notFound} from 'next/navigation';
 import {Literature} from '@/components/literature';
 import {poems} from '@/lib/literature';
+export function generateStaticParams(){return [{slug:[]},...['today','archive','collection',...poems.map(p=>p.id)].map(x=>({slug:[x]}))]}
 export default async function LiteraturePage({params}:{params:Promise<{lang:string;slug?:string[]}>}){
   const {slug=[]}=await params;
   if(slug.length>1)notFound();

@@ -71,13 +71,14 @@ export async function refreshProviderCatalog(env,platform,{force=false}={}){
   let body;try{body=await res.json()}catch{await setCatalogState(env,platform,false,'catalog json');return {platform,error:'json'};}
   const rows=catalogRows(body).map(r=>platform==='google'?{...r,id:googleModelId(r.id||r.name)}:r).filter(r=>MODEL_ID.test(String(r?.id||''))&&chatLike(String(r.id))).slice(0,100);
   const discovered=nowMs();
-  const statements=[env.DB.prepare('UPDATE provider_models SET enabled=0 WHERE platform=?1').bind(platform)];
+  if(!rows.length){await setCatalogState(env,platform,false,'empty or unsupported catalog');return {platform,error:'empty catalog; previous models retained'};}
+  const statements=[];
   for(const row of rows){
     const id=String(row.id),display=asText(row.name||row.display_name||id,180)||id;
     const free=freeRecord(platform,row)?1:0,tools=supportsTools(row),ctx=contextWindow(row);
     statements.push(env.DB.prepare("INSERT INTO provider_models(platform,model_id,display_name,enabled,free_eligible,supports_tools,context_window,source,verification_basis,discovered_at) VALUES(?1,?2,?3,1,?4,?5,?6,'discovered',COALESCE((SELECT verification_basis FROM provider_models WHERE platform=?1 AND model_id=?2),'models_only'),?7) ON CONFLICT(platform,model_id) DO UPDATE SET display_name=excluded.display_name,enabled=1,free_eligible=excluded.free_eligible,supports_tools=MAX(provider_models.supports_tools,excluded.supports_tools),context_window=COALESCE(excluded.context_window,provider_models.context_window),source='discovered',discovered_at=excluded.discovered_at").bind(platform,id,display,free,tools,ctx,discovered));
   }
-  if(statements.length>1||platform==='google')await env.DB.batch(statements);
+  if(statements.length)await env.DB.batch(statements);
   await setCatalogState(env,platform,true,null);
   return {platform,models:rows.length,freeEligible:rows.filter(r=>freeRecord(platform,r)).length};
 }

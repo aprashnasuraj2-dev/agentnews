@@ -1,6 +1,6 @@
 export async function onRequest(context){
   if(context.request.method!=='GET'&&context.request.method!=='HEAD')return new Response('Method not allowed',{status:405});
-  const url=new URL(context.request.url),parts=context.params.path?String(context.params.path).split('/').filter(Boolean):[];
+  const url=new URL(context.request.url),parts=context.params.path?(Array.isArray(context.params.path)?context.params.path.join('/'):String(context.params.path)).split('/').filter(Boolean):[];
   let key=null;
   if(parts[0]==='index')key='public:index:v1';
   else if(parts[0]==='manifest')key='public:manifest:v1';

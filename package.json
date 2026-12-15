@@ -12,7 +12,9 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "tsx --test tests/*.test.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:pages": "PAGES_EXPORT=1 next build",
+    "deploy:cloudflare": "npx wrangler deploy --keep-vars && npx wrangler pages deploy out --project-name aalochak-ai --branch main"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -28,12 +30,16 @@
     "@types/react-dom": "19.1.6",
     "typescript": "5.8.3",
     "tailwindcss": "3.4.17",
-    "postcss": "8.5.6",
+    "postcss": "8.5.35",
     "autoprefixer": "10.4.21",
     "eslint": "9.39.1",
     "eslint-config-next": "16.5.1",
     "tsx": "4.20.6",
-    "@playwright/test": "1.58.2",
+    "@playwright/test": "1.66.0",
     "@axe-core/playwright": "4.14.1"
+  },
+  "overrides": {
+    "motion-dom": "12.23.23",
+    "motion-utils": "12.23.6"
   }
 }
