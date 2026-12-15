@@ -13,8 +13,11 @@ const now=()=>Math.floor(Date.now()/1000);
 const textOk=(x,min,max)=>typeof x==='string'&&x.trim().length>=min&&x.length<=max&&/[\u0900-\u097f]/.test(x);
 export function courtContract(stage,ids){
  const object=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
- if(stage.id==='judge'){const keys=['motion_ne','lede_ne','judgment_ne','uncertainty_ne','reader_question_ne'];return object(Object.fromEntries(keys.map(k=>[k,{type:'string'}])))}
- return object(Object.fromEntries(stage.turns.map(k=>[k,object({text_ne:{type:'string'},evidence_ids:{type:'array',items:{type:'string',enum:[...new Set(ids)]}}})])));
+ if(stage.id==='judge'){
+  const limits={motion_ne:[20,300],lede_ne:[70,500],judgment_ne:[200,900],uncertainty_ne:[50,500],reader_question_ne:[20,250]};
+  return object(Object.fromEntries(Object.entries(limits).map(([k,[minLength,maxLength]])=>[k,{type:'string',minLength,maxLength}])))
+ }
+ return object(Object.fromEntries(stage.turns.map(k=>[k,object({text_ne:{type:'string',minLength:90,maxLength:600},evidence_ids:{type:'array',minItems:1,maxItems:4,uniqueItems:true,items:{type:'string',enum:[...new Set(ids)]}}})])));
 }
 export function validateCourtStage(stage,x,ids,previous=[]){
  if(!x||typeof x!=='object')throw new Error('COURT_INVALID_OBJECT');
@@ -55,7 +58,7 @@ export async function advanceCourt(env,day,ctx,progress){
  const rounds=JSON.parse(progress.rounds_json),trace=JSON.parse(progress.trace_json),ids=ctx.sources.map(s=>s.article_id);
  // Separate logical agents get separate model calls. Prefer a different provider from the opposing role where capacity permits.
  const avoid=trace.filter(t=>t.agent!==stage.agent).slice(-2).map(t=>({provider:t.provider,model:t.model}));
- const r=await runAgent({...env,__routeAvoid:avoid},{messages:[{role:'system',content:courtPrompt(stage,ids,rounds)+' प्रत्येक वक्तव्य १८०–४५० अक्षरमा सीमित गर्नुहोस्। फैसला ३००–७०० अक्षरमा; छोटो पूर्ण JSON, कुनै अतिरिक्त पाठ नलेख्नुहोस्।'},{role:'user',content:JSON.stringify({day,motion_context:ctx.story,sources:ctx.sources.map(({article_id,outlet_name,headline_ne,snippet})=>({article_id,outlet_name,headline_ne,snippet})),previous_rounds:rounds})}],temperature:.25,maxTokens:stage.tokens,purpose:'court:'+stage.id,jsonSchema:courtContract(stage,ids),validate:raw=>validateCourtStage(stage,parseJsonObject(raw),ids,rounds),limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:64000,maxOutputChars:18000,timeoutMs:360000}});
+ const r=await runAgent({...env,__routeAvoid:avoid},{messages:[{role:'system',content:courtPrompt(stage,ids,rounds)+' प्रत्येक वक्तव्य १२०–३५० अक्षरमा सीमित गर्नुहोस्। फैसला २५०–६०० अक्षरमा; छोटो पूर्ण JSON, कुनै अतिरिक्त पाठ नलेख्नुहोस्।'},{role:'user',content:JSON.stringify({day,motion_context:ctx.story,sources:ctx.sources.map(({article_id,outlet_name,headline_ne,snippet})=>({article_id,outlet_name,headline_ne,snippet})),previous_rounds:rounds})}],temperature:.25,maxTokens:stage.tokens,purpose:'court:'+stage.id,jsonSchema:courtContract(stage,ids),validate:raw=>validateCourtStage(stage,parseJsonObject(raw),ids,rounds),limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:64000,maxOutputChars:18000,timeoutMs:360000}});
  const data=validateCourtStage(stage,parseJsonObject(r.text),ids,rounds),turn={stage:stage.id,agent:stage.agent,provider:r.route.provider,model:r.route.model,elapsed_ms:r.receipt.elapsedMs,completed_at:now(),first_round:rounds.length,round_count:data.rounds?.length||0},nextTrace=[...trace,turn];
  if(stage.id==='judge')return {data:{...data,rounds,stage_trace:nextTrace,format:'multi-agent-court/v3',roleplay:true},route:r.route,receipt:{...r.receipt,modelCalls:nextTrace.length,totalCalls:nextTrace.length,steps:nextTrace.length,elapsedMs:nextTrace.reduce((n,v)=>n+v.elapsed_ms,0)}};
  const w=env.__work,t=now(),nextRounds=[...rounds,...data.rounds];
