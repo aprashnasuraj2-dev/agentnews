@@ -102,6 +102,10 @@ async function readRoutes(env,requiresTools){
   const rows=(await env.DB.prepare(sql).bind(now).all()).results;
   return rows.map(r=>{const d=PROVIDERS[r.platform];return {...r,base:d?.base,secret:d?.secret,extraHeaders:d?.extraHeaders||null,providerRpm:r.platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d?.rpm,providerHourCap:d?.hourly||null,maxConcurrent:d?.maxConcurrent||1,activeMinutes:r.platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d?.activeMinutes||60)}}).filter(r=>r.base).sort((a,b)=>modelScore(b,requiresTools)-modelScore(a,requiresTools));
 }
+export async function hasQualifiedRoute(env,{requiresTools=false}={}){
+  const now=nowMs(),sql="SELECT 1 ok FROM provider_models m JOIN provider_qualifications q ON q.platform=m.platform AND q.model_id=m.model_id WHERE m.enabled=1 AND m.free_eligible=1 AND q.status='passed' AND q.chat_ok=1 AND q.expires_at>?1"+(requiresTools?" AND m.supports_tools=1 AND m.tools_qualified=1 AND q.tools_ok=1":"")+" LIMIT 1";
+  return !!(await env.DB.prepare(sql).bind(now).first());
+}
 export async function exactRoute(env,platform,model){
   const r=await env.DB.prepare("SELECT platform,model_id,display_name,free_eligible,supports_tools,tools_qualified,context_window,rpm_limit,rpd_limit,tpm_limit,tpd_limit,verification_basis,failure_count FROM provider_models WHERE platform=?1 AND model_id=?2 AND enabled=1 AND free_eligible=1").bind(platform,model).first();
   if(!r)return null;const d=PROVIDERS[platform];if(!d)return null;

@@ -48,3 +48,7 @@ Provider model catalogs are refreshed as metadata only on a six-hour TTL; catalo
 Reader traffic never invokes an LLM. GET APIs are cached ahead of D1; publication is a D1 write and requires no frontend rebuild or Worker redeploy.
 
 Route qualification is separate from catalog discovery. It is manual/internal only: an exact provider/model is pinned, one tiny chat call is attempted, and only metadata-declared tool candidates may receive one forced no-side-effect tool probe. The qualification path permits at most two calls, has no retry and no fallback, and expires after seven days. `tools_qualified=1` is required before the agent runtime can select a tool-capable route.
+
+
+## Duplicate dispatch and receipts
+Every model-producing job claims a permanent logical invocation fence before provider contact. A retry cannot repeat an already consumed or outcome-unknown invocation. Successful news, poem and satire jobs write a hash-linked execution receipt containing only safe metadata: task plan, provider/model identity, call counts, source content hashes and publication decision. Prompts, article prose, generated prose and credentials are deliberately excluded. The deterministic task plan records which stages are model-backed versus policy/admission stages so the UI must not misrepresent five logical newsroom stages as five independent model calls.

@@ -1,13 +1,15 @@
 /* eslint-disable */
 import {parseFeed,canonicalizeUrl,titleKey} from './rss.js';
 import {providerStatus} from './providers.js';
-import {refreshAllCatalogs} from './control-plane.js';
+import {refreshAllCatalogs,hasQualifiedRoute} from './control-plane.js';
+import {NEWS_PLAN,POEM_PLAN,SATIRE_PLAN} from './task-plan.js';
+import {claimInvocation,completeInvocation,markInvocationUnknown,sealExecutionReceipt} from './receipts.js';
 import {qualifyExactRoute} from './qualification.js';
 export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/1.1.0';
+const AGENT_VERSION='aalochak-newsroom/1.2.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -76,12 +78,15 @@ async function handleIngest(env,job){
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
 async function handleAnalyze(env,job){
-  const runId=await startRun(env,'analyze','queue',job);try{
+  const runId=await startRun(env,'analyze','queue',job);let operationKey=null;
+  try{
     const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||article.status==='analyzed'){await finishRun(env,runId,'skipped');return}
+    const needsTools=env.AGENT_TOOLS_ENABLED==='true';if(!(await hasQualifiedRoute(env,{requiresTools:needsTools}))){await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
+    operationKey='analyze:'+AGENT_VERSION+':'+article.id;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');
     const related=(await env.DB.prepare("SELECT r.*,s.name outlet FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key).all()).results;
     const sourceCount=new Set(related.map(r=>r.source_id)).size||1;
-    await event(env,runId,'विश्लेषक','analyze','उपलब्ध स्रोत-सन्दर्भबाट सीमित बजेटभित्र नेपाली विश्लेषण तयार हुँदैछ।',{articleId:article.id,sourceCount});
+    await event(env,runId,'विश्लेषक','analyze','योग्य ठ्याक्कै route र duplicate-dispatch fence पछि मात्र विश्लेषण सुरु भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
     const x=await analyzeArticle(env,article,source);
     const publishable=sourceCount>=2&&x.confidence>=60,status=publishable?'published':'review';
     const base=await sha256(article.id+'\n'+x.headline_ne),id='story_'+base.slice(0,20),slug=safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec(),published=publishable?ts:null;
@@ -94,35 +99,43 @@ async function handleAnalyze(env,job){
     await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'स्वतन्त्र दोस्रो स्रोत नपुगेकाले सामग्री स्वतः प्रकाशित गरिएको छैन।',{sourceCount,confidence:x.confidence});
     await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
     await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'विश्लेषण review अवस्थामा रोकियो; थप स्वतन्त्र स्रोत आवश्यक छ।',{storyId:id});
+    await completeInvocation(env,operationKey);
+    const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:NEWS_PLAN,subjectId:article.id,artifactId:id,status,route:x._route,execution:x._receipt,sourceHashes:related.map(r=>r.content_hash)});
+    await event(env,runId,'सम्पादक','receipt','प्रकाशन निर्णयको सामग्री-रहित execution receipt सील गरियो।',{receiptPin:receipt.receiptPin});
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});
-  }catch(e){
-    if(e?.code==='NO_QUALIFIED_ROUTE'){await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
-    await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e
-  }
+  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
 async function handlePoem(env,job){
   const date=job.date||nptDate(),key='poem:'+date;if(!(await lock(env,key,900)))return;
-  const runId=await startRun(env,'poem','queue',{date});try{
+  const runId=await startRun(env,'poem','queue',{date});let operationKey=null;
+  try{
     if(await env.DB.prepare('SELECT 1 ok FROM poems WHERE published_date=?1').bind(date).first()){await finishRun(env,runId,'skipped');return}
+    if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
+    operationKey='poem:'+AGENT_VERSION+':'+date;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const stories=(await env.DB.prepare("SELECT id,headline_ne,category,impact_ne FROM stories WHERE status='published' ORDER BY published_at DESC LIMIT 12").all()).results;
-    if(stories.length<1){await finishRun(env,runId,'skipped',{error:'no published story context'});return}
-    await event(env,runId,'कवि','inspire','दिनका समाचारका व्यापक मानवीय विषयबाट स्वतन्त्र कविता सिर्जना हुँदैछ।',{storyCount:stories.length});
+    if(stories.length<1){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,'skipped',{error:'no published story context'});return}
+    await event(env,runId,'कवि','inspire','दिनका व्यापक मानवीय विषयबाट सीमित एक-call कविता सिर्जना हुँदैछ।',{storyCount:stories.length,plan:POEM_PLAN.schema});
     const x=await createPoem(env,stories,date),id='poem_'+date.replaceAll('-',''),ts=nowSec();
     await env.DB.prepare(`INSERT INTO poems(id,published_date,title_ne,lines_json,theme,mood,inspiration_ne,poet_note_ne,inspired_story_ids_json,status,created_at,agent_version,provider,model,is_demo)
       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'published',?10,?11,?12,?13,0)`).bind(id,date,x.title_ne,JSON.stringify(x.lines_ne),x.theme,x.mood,x.inspiration_ne,x.poet_note_ne,JSON.stringify(stories.slice(0,6).map(s=>s.id)),ts,AGENT_VERSION,x._route.provider,x._route.model).run();
     await event(env,runId,'सम्पादक','publish','आजको मौलिक एआई कविता प्रकाशित भयो।',{poemId:id,date});
-    await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:1});
-  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}finally{await unlock(env,key)}
+    await completeInvocation(env,operationKey);await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:POEM_PLAN,subjectId:date,artifactId:id,status:'published',route:x._route,execution:x._receipt,sourceHashes:[]});
+    await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});
+  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}finally{await unlock(env,key)}
 }
 async function handleSatire(env,job){
-  const runId=await startRun(env,'satire','queue',job);try{
+  const runId=await startRun(env,'satire','queue',job);let operationKey=null;
+  try{
     const story=job.storyId?await env.DB.prepare("SELECT * FROM stories WHERE id=?1 AND status='published'").bind(job.storyId).first():await env.DB.prepare("SELECT * FROM stories WHERE status='published' ORDER BY published_at DESC LIMIT 1").first();
     if(!story){await finishRun(env,runId,'skipped');return}
     if(story.category==='health'||/मृत्यु|हत्या|पीडित|दुर्घटना|बाढी|भूकम्प/i.test(story.headline_ne)){await finishRun(env,runId,'skipped',{error:'dignity guardrail'});return}
+    if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
+    operationKey='satire:'+AGENT_VERSION+':'+story.id+':'+nptDate();if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const x=await createSatire(env,story),id=uid('satire');
     await env.DB.prepare(`INSERT INTO creative_items(id,kind,story_id,title_ne,body_ne,metadata_json,status,published_at,provider,model,agent_version) VALUES(?1,'satire',?2,?3,?4,?5,'published',?6,?7,?8,?9)`).bind(id,story.id,x.title_ne,x.body_ne,JSON.stringify({tone:x.tone||'dry'}),nowSec(),x._route.provider,x._route.model,AGENT_VERSION).run();
-    await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:1});
-  }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
+    await completeInvocation(env,operationKey);await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:SATIRE_PLAN,subjectId:story.id,artifactId:id,status:'published',route:x._route,execution:x._receipt,sourceHashes:[]});
+    await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});
+  }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
 async function handleCleanup(env){
   const runId=await startRun(env,'cleanup','scheduled');try{
