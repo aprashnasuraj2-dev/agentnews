@@ -23,8 +23,8 @@ export function validatePoem(x){
   if(!nepaliEnough(x?.title_ne))throw new Error('invalid poem title');if(!Array.isArray(x?.lines_ne)||x.lines_ne.length<8||x.lines_ne.length>40||x.lines_ne.some(l=>l&&!/[\u0900-\u097f]/.test(l)))throw new Error('invalid poem lines');
   if(!nepaliEnough(x.inspiration_ne)||!nepaliEnough(x.poet_note_ne))throw new Error('invalid poem notes');if(!['loss','hope','migration','power','nature','justice','belonging'].includes(x.theme))x.theme='belonging';if(!['reflective','tender','solemn','resilient'].includes(x.mood))x.mood='reflective';return x;
 }
-export async function analyzeArticle(env,article,source){
-  const evidence=await buildResearchBundle(env,article,source);
+export async function analyzeArticle(env,article,source,evidenceOverride){
+  const evidence=evidenceOverride||await buildResearchBundle(env,article,source);
   const newsroom=stylePrompt(['lekhak','vishleshak','tathya','aalochak','sampadak'])+launchStyle(article.category||'national');
   const messages=[
     {role:'system',content:newsroom+'\n\nसार्वजनिक सम्पादकीय सामग्री नेपाली देवनागरीमा मात्र लेख्नुहोस्। स्रोत metadata अंग्रेजी वा नेपाली हुन सक्छ; output को सम्पूर्ण editorial prose नेपाली हुनुपर्छ। search discovery ले दाबी पुष्टि गर्दैन, confidence बढाउने स्वतन्त्र प्रमाण होइन। मूल समाचारका वाक्य नक्कल नगर्नुहोस्। एउटै सीमित model call भित्र लेखन, विश्लेषण, आलोचना र स्रोत-अनुवाद पूरा गर्नुहोस्। category: national, international, politics, tech, market, economy, employment, society, education, health, environment, tourism, sports, entertainment, opinion. JSON मात्र: {"headline_ne":"","summary_ne":"","analysis_ne":"","missing_ne":"","impact_ne":"","simple_ne":"","category":"","confidence":0,"framing_score":0,"entities_ne":[""],"source_headlines_ne":[{"article_id":"","headline_ne":""}],"claims":[{"text_ne":"","status":"supported|uncertain|disputed|opinion","explanation_ne":"","evidence_ids":["सङ्कलित स्रोतको article_id"],"confidence":0}]}'},
