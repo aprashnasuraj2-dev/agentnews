@@ -111,7 +111,7 @@ async function ingestSource(env,source,runId){
     await env.DB.prepare(`INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key)
       VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,status,key).run();
     await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(id,item.title,fetched).run();
-    inserted++;if(match)matched++;if(candidate){queued++;await enqueue(env,{type:'analyze',articleId:id},independent?0:300);const admitted=await env.DB.prepare("SELECT 1 ok FROM newsroom_work WHERE id=?1 AND state IN ('waiting','leased')").bind('analysis:'+id).first();if(!admitted)await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(id).run()}
+    inserted++;if(match)matched++;if(candidate){queued++;await enqueue(env,{type:'analyze',articleId:id},independent?0:300);const admitted=await env.DB.prepare("SELECT 1 ok FROM newsroom_work WHERE id=?1 AND state IN ('waiting','leased')").bind('analysis:'+id).first();if(!admitted)await env.DB.prepare("UPDATE raw_articles SET status='new' WHERE id=?1 AND status='queued'").bind(id).run()}
   }
   await env.DB.prepare('UPDATE sources SET last_fetched_at=?2,etag=?3,last_modified=?4 WHERE id=?1').bind(source.id,nowSec(),res?.headers.get('etag')||null,res?.headers.get('last-modified')||null).run();
   await recordSourceSuccess(env,source.id);
