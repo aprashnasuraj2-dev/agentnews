@@ -7,17 +7,17 @@ export function workSpec(job,t=now()){
  const day=job.date||job.day||dayNpt(t*1000);
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)return null;
  switch(job.type){
-  case'release_probe':if(!['analysis','poem','satire','prediction','debate'].includes(job.kind)||!/^launch-[0-9-]+-v\d+$/.test(job.release||''))return null;return {id:'probe:'+job.release+':'+job.kind,priority:2,expires:t+2*DAY,payload:{type:'release_probe',release:job.release,kind:job.kind}};
-  case'poem':return {id:'poem:'+day,priority:0,expires:dayEnd(day)+2*DAY,payload:{type:'poem',date:day}};
-  case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?1:2,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
-  case'forgotten_check':return {id:'forgotten:'+day,priority:3,expires:dayEnd(day),payload:{type:'forgotten_check',day}};
-  case'satire':return {id:'satire:'+day,priority:4,expires:dayEnd(day),payload:{type:'satire',day,...(job.storyId?{storyId:job.storyId}:{})}};
-  case'analyze':if(!job.articleId)return null;return {id:'analysis:'+job.articleId,priority:10,expires:t+DAY,payload:{type:'analyze',articleId:job.articleId}};
+  case'release_probe':if(!['analysis','poem','satire','prediction','debate'].includes(job.kind)||!/^launch-[0-9-]+-v\d+$/.test(job.release||''))return null;return {id:'probe:'+job.release+':'+job.kind,priority:9,expires:t+2*DAY,payload:{type:'release_probe',release:job.release,kind:job.kind}};
+  case'poem':return {id:'poem:'+day,priority:2,expires:dayEnd(day)+2*DAY,payload:{type:'poem',date:day}};
+  case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?3:4,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
+  case'forgotten_check':return {id:'forgotten:'+day,priority:5,expires:dayEnd(day),payload:{type:'forgotten_check',day}};
+  case'satire':return {id:'satire:'+day,priority:6,expires:dayEnd(day),payload:{type:'satire',day,...(job.storyId?{storyId:job.storyId}:{})}};
+  case'analyze':if(!job.articleId)return null;return {id:'analysis:'+job.articleId,priority:0,expires:t+DAY,payload:{type:'analyze',articleId:job.articleId,...(job.force?{force:true,revision:job.revision||'repair-v1'}:{})}};
   default:return null;
  }
 }
 export function deferred(reason='quota_wait',retrySeconds=1800){const e=new Error(reason);e.code='NEWSROOM_DEFER';e.retrySeconds=retrySeconds;return e}
-export function retryDelay(attempts,requested=0){return Math.min(21600,Math.max(900,Number(requested)||0,900*2**Math.min(5,Math.max(0,attempts-1))))}
+export function retryDelay(attempts,requested=0){return Math.min(3600,Math.max(300,Number(requested)||0,300*2**Math.min(4,Math.max(0,attempts-1))))}
 export async function persistWork(env,job,delay=0){
  const t=now(),w=workSpec(job,t);if(!w)return false;
  if(w.expires<=t)return true;
@@ -36,12 +36,14 @@ async function recover(env,t){
   await env.DB.batch(stmts);
  }
 }
-export async function pumpWork(env){
+export async function pumpWork(env,preferredType=null){
  const t=now();await recover(env,t);
  await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',updated_at=?1 WHERE id IN (SELECT id FROM newsroom_work WHERE state='waiting' AND expires_at<=?1 LIMIT 20)").bind(t).run();
- const token=crypto.randomUUID(),row=await env.DB.prepare("UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY priority,due_at,created_at LIMIT 1) RETURNING id,payload_json").bind(token,t+840,t).first();
+ const token=crypto.randomUUID();
+ const sql="UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' "+(preferredType?"AND type=?4 ":"")+"AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY CASE WHEN type='analyze' THEN 0 ELSE 1 END,priority,due_at,created_at LIMIT 1) RETURNING id,payload_json";
+ const q=env.DB.prepare(sql),row=preferredType?await q.bind(token,t+840,t,preferredType).first():await q.bind(token,t+840,t).first();
  if(!row)return false;
- // If queue send fails, the persistent lease is recovered by a later Cron tick.
+ // One bounded dispatch per pump call. Dedicated lanes call this explicitly; no recursive drain loop.
  await env.JOBS.send({type:'durable_work',id:row.id,token});return true;
 }
 export async function bindFence(env,operationKey,runId){
