@@ -59,3 +59,37 @@ jobs:
             playwright-report/
             test-results/
           if-no-files-found: ignore
+
+  cleanup-merged-release-branches:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - name: Remove only fully merged release branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          for branch in feature/accountability-daily feature/google-free-backup feature/resilient-newsroom; do
+            remote_ref="refs/heads/$branch"
+            tip="$(git ls-remote --heads origin "$remote_ref" | cut -f1)"
+            if [ -z "$tip" ]; then continue; fi
+            git fetch --no-tags origin "$remote_ref"
+            if [ "$(git rev-parse FETCH_HEAD)" != "$tip" ]; then
+              echo "Retaining $branch: changed while inspecting"
+              continue
+            fi
+            if git merge-base --is-ancestor "$tip" HEAD; then
+              git push --force-with-lease="$remote_ref:$tip" origin ":$remote_ref"
+            else
+              echo "Retaining $branch: unmerged commits"
+            fi
+          done
