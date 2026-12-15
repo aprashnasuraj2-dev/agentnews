@@ -52,7 +52,7 @@ export async function translateToNepali(env,value,{source='en'}={}){
   const cap=int(env.TRANSLATION_DAILY_CHAR_CAP,4000,500,5000);
   if(!(await reserve(env,'translation:mymemory',utcDay(),q.length,cap,120)))return null;
   const u=new URL(MYMEMORY);u.searchParams.set('q',q);u.searchParams.set('langpair',source+'|ne');u.searchParams.set('mt','1');
-  let res;try{res=await fetch(u.toString(),{headers:{accept:'application/json','user-agent':'AalochakBot/1.5'},signal:AbortSignal.timeout(8000),redirect:'error'})}catch(e){await serviceFailure(env,'mymemory',0,e);return null}
+  let res;try{res=await fetch(u.toString(),{headers:{accept:'application/json','user-agent':'AalochakBot/1.5'},signal:AbortSignal.timeout(8000),redirect:'manual'})}catch(e){await serviceFailure(env,'mymemory',0,e);return null}
   if(!res.ok){await serviceFailure(env,'mymemory',res.status,'translation '+res.status,retryAfter(res));return null}
   let body;try{body=await res.json()}catch{await serviceFailure(env,'mymemory',502,'invalid translation json');return null}
   const out=normalize(body?.responseData?.translatedText||'',1200);if(!nepaliDominant(out)){await serviceFailure(env,'mymemory',422,'non-Nepali translation response');return null}
@@ -72,7 +72,7 @@ export async function searchDiscovery(env,query,{maxResults=5}={}){
   if(!(await serviceReady(env,'keenable')))return {provider:'keenable',results:[],context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false,skipped:'cooldown'};
   const cap=int(env.SEARCH_HOURLY_CAP,60,1,200);
   if(!(await reserve(env,'search:keenable',searchHour(),1,cap,cap)))return {provider:'keenable',results:[],context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false,skipped:'quota'};
-  let res;try{res=await fetch(KEENABLE_SEARCH,{method:'POST',headers:{'content-type':'application/json','x-keenable-title':'AalochakBot'},body:JSON.stringify({query:q,max_results:Math.max(1,Math.min(8,Number(maxResults)||5))}),signal:AbortSignal.timeout(10_000),redirect:'error'})}catch(e){await serviceFailure(env,'keenable',0,e);return {provider:'keenable',results:[],context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false,error:'transport'}}
+  let res;try{res=await fetch(KEENABLE_SEARCH,{method:'POST',headers:{'content-type':'application/json','x-keenable-title':'AalochakBot'},body:JSON.stringify({query:q,max_results:Math.max(1,Math.min(8,Number(maxResults)||5))}),signal:AbortSignal.timeout(10_000),redirect:'manual'})}catch(e){await serviceFailure(env,'keenable',0,e);return {provider:'keenable',results:[],context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false,error:'transport'}}
   if(!res.ok){await serviceFailure(env,'keenable',res.status,'search '+res.status,retryAfter(res));return {provider:'keenable',results:[],context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false,error:'http_'+res.status}}
   let body;try{body=await res.json()}catch{await serviceFailure(env,'keenable',502,'invalid search json');return {provider:'keenable',results:[],context_ne:null,verificationStatus:'discovery_only_not_evidence',cached:false,error:'json'}}
   const rows=(Array.isArray(body?.results)?body.results:[]).map((r,i)=>({url:safeUrl(r?.url),title:normalize(r?.title||r?.url,180),snippet:normalize(r?.snippet||r?.description,300),rank:i+1})).filter(r=>r.url).slice(0,8);
