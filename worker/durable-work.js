@@ -47,10 +47,13 @@ export async function bindFence(env,operationKey,runId){
  const r=await env.DB.prepare("UPDATE newsroom_work SET operation_key=?3,run_id=?4,updated_at=?5 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?5").bind(w.id,w.token,operationKey,runId,now()).run();
  if(!r.meta?.changes)throw deferred('work_lease_lost');
 }
-export async function markDispatch(env){
+export async function markDispatch(env,route,purpose,estimatedTokens,attemptId){
  const w=env.__work;if(!w)return;
- const r=await env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3 AND expires_at>?3").bind(w.id,w.token,now()).run();
- if(!r.meta?.changes)throw deferred('work_lease_lost');
+ const results=await env.DB.batch([
+ env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3 AND expires_at>?3 AND (SELECT COUNT(*) FROM newsroom_inference_attempts WHERE work_id=?1)<3").bind(w.id,w.token,now()),
+ env.DB.prepare("INSERT INTO newsroom_inference_attempts(id,work_id,provider,model,purpose,started_at,estimated_tokens) SELECT ?3,id,?4,?5,?6,?7,?8 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='dispatched' AND changes()=1").bind(w.id,w.token,attemptId,route.platform,route.model_id,purpose,now(),estimatedTokens)
+ ]);
+ if(!results[0].meta?.changes||!results[1].meta?.changes)throw deferred('work_lease_or_dispatch_limit',3600);
 }
 export async function markRejected(env){
  const w=env.__work;if(!w)return;
@@ -73,7 +76,7 @@ export async function executeWork(env,message,consume){
  const w=await env.DB.prepare("SELECT * FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until>?3").bind(message.id,message.token,now()).first();if(!w)return;
  if(w.expires_at<=now()){await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',lease_token=NULL,lease_until=NULL,updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,now()).run();return;}
  const checkpoint=await env.DB.prepare('SELECT payload_json FROM newsroom_checkpoints WHERE work_id=?1').bind(w.id).first();
- const scoped={...env,__work:{id:w.id,token:w.lease_token,checkpoint:checkpoint?JSON.parse(checkpoint.payload_json):null}};
+ const scoped={...env,__work:{id:w.id,token:w.lease_token,checkpoint:checkpoint?JSON.parse(checkpoint.payload_json):null},__trace:[]};
  try{
   await consume(scoped,JSON.parse(w.payload_json));
   await env.DB.prepare("UPDATE newsroom_work SET state='done',lease_token=NULL,lease_until=NULL,reason=NULL,updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,now()).run();
@@ -81,7 +84,7 @@ export async function executeWork(env,message,consume){
   const current=await env.DB.prepare("SELECT * FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token).first();if(!current)return;
   const t=now(),safe=current.phase==='before_dispatch',resumable=safe||!!(await env.DB.prepare('SELECT 1 ok FROM newsroom_checkpoints WHERE work_id=?1').bind(w.id).first()),retry=resumable&&current.attempts<16&&current.expires_at>t+900;
   const reason=e?.code==='NEWSROOM_DEFER'?String(e.message).slice(0,100):safe?'interrupted_before_dispatch':resumable?'validated_checkpoint_waiting':'dispatch_or_publication_uncertain';
-  const next=retry?'waiting':resumable?(current.expires_at<=t+900?'expired':'failed'):'uncertain';
+  const next=e?.code==='INFERENCE_ATTEMPT_LIMIT'?'failed':retry?'waiting':resumable?(current.expires_at<=t+900?'expired':'failed'):'uncertain';
   const stmts=[];
   if(safe&&current.operation_key&&current.run_id)stmts.push(env.DB.prepare("DELETE FROM execution_fences WHERE operation_key=?1 AND run_id=?2 AND state='consumed_or_unknown' AND EXISTS(SELECT 1 FROM newsroom_work WHERE id=?3 AND lease_token=?4 AND state='leased' AND phase='before_dispatch')").bind(current.operation_key,current.run_id,w.id,w.lease_token));
   stmts.push(env.DB.prepare("UPDATE newsroom_work SET state=?3,reason=?4,due_at=?5,lease_token=NULL,lease_until=NULL,updated_at=?6 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,next,reason,t+retryDelay(current.attempts,e?.retrySeconds),t));

@@ -27,11 +27,11 @@ function normalizeTools(tools){
   if(!Array.isArray(tools)||tools.length>8)throw new Error('TOOL_CONFIG');
   const seen=new Set();return tools.map(t=>{if(!t||typeof t.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(t.name)||seen.has(t.name)||typeof t.description!=='string'||t.description.length>800||!t.parameters||typeof t.execute!=='function')throw new Error('TOOL_CONFIG');seen.add(t.name);return t});
 }
-export async function runAgent(env,{messages,tools=[],limits:rawLimits={},temperature=.2,maxTokens=1200,purpose='agent'}={}){
+export async function runAgent(env,{messages,tools=[],limits:rawLimits={},temperature=.2,maxTokens=1200,purpose='agent',validate}={}){
   const budget=new ExecutionBudget(rawLimits),approved=normalizeTools(tools),byName=new Map(approved.map(t=>[t.name,t])),conversation=structuredClone(messages),seenCalls=new Set(),deadline=AbortSignal.timeout(budget.limits.timeoutMs);
   for(;;){
     budget.nextStep();budget.checkContext(conversation);budget.consumeModel();
-    const r=await infer(env,{messages:conversation,tools:approved.length?toolEnvelope(approved):undefined,temperature,maxTokens,purpose,signal:deadline});
+    const r=await infer(env,{messages:conversation,tools:approved.length?toolEnvelope(approved):undefined,temperature,maxTokens,purpose,signal:deadline,validate});
     budget.routes.push({provider:r.provider,model:r.model,decisions:r.decisions});
     const msg=r.message||{role:'assistant',content:r.text||''};budget.addOutput(msg.content||'');
     const calls=Array.isArray(msg.tool_calls)?msg.tool_calls:[];
