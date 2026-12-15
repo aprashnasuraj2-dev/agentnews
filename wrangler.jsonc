@@ -55,7 +55,7 @@
     ]
   },
   "vars": {
-    "PUBLIC_ORIGIN": "https://aalochak-ai.pages.dev",
+    "PUBLIC_ORIGIN": "https://nepaliaiagent.pages.dev",
     "NVIDIA_RPM_CAP": "40",
     "NVIDIA_ACTIVE_MINUTES": "40",
     "CATALOG_TTL_SECONDS": "21600",

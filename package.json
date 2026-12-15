@@ -7,21 +7,23 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "npm run build:og && next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
-    "build:pages": "PAGES_EXPORT=1 next build",
-    "deploy:cloudflare": "npx wrangler deploy --keep-vars && npx wrangler pages deploy out --project-name aalochak-ai --branch main"
+    "build:pages": "npm run build:og && PAGES_EXPORT=1 next build",
+    "deploy:cloudflare": "npx wrangler deploy --keep-vars",
+    "build:og": "node scripts/generate-social.mjs"
   },
   "dependencies": {
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "2.15.4",
-    "nepali-date-converter": "3.4.2"
+    "nepali-date-converter": "3.4.2",
+    "sharp": "0.34.5"
   },
   "devDependencies": {
     "@types/node": "22.15.3",

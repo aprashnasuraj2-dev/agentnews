@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "include": [
+    "/api/*",
+    "/sitemap.xml",
+    "/ne/story/read",
+    "/ne/story/read/*",
+    "/en/story/read",
+    "/en/story/read/*"
+  ],
+  "exclude": []
+}
