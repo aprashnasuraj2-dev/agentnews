@@ -4,6 +4,7 @@ export async function onRequest(context){
   let key=null;
   if(parts[0]==='index')key='public:index:v1';
   else if(parts[0]==='manifest')key='public:manifest:v1';
+  else if(parts[0]==='accountability'&&parts.length===2&&['forgotten','prediction','debate'].includes(parts[1]))key='public:accountability:'+parts[1]+':v1';
   else if(parts[0]==='fun')key='public:fun:v1';
   else if(parts[0]==='poems')key='public:poems:v1';
   else if(parts[0]==='poem'&&parts[1]==='today')key='public:poem:today:v1';
