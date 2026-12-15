@@ -47,6 +47,11 @@ jobs:
         run: npm run test:e2e
       - name: Static Pages build
         run: npm run build:pages
+      - name: Build deployable edge bundles
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          npx --yes wrangler@4 pages functions build functions --outfile=pages-function-worker.js --output-routes-path=pages-function-routes.json --compatibility-date=2026-12-15
+          npx --yes wrangler@4 deploy --dry-run --outdir=worker-dist
       - name: Archive qualified static deployment
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -55,6 +60,9 @@ jobs:
           path: |
             out/
             functions/
+            pages-function-worker.js
+            pages-function-routes.json
+            worker-dist/
           retention-days: 3
           if-no-files-found: error
       - name: Dependency audit
