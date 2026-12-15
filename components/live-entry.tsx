@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useSyncExternalStore} from 'react';
+import {normalizeStoryId} from '@/lib/social-preview.js';
 import {api} from '@/lib/api';
 import {launchStories} from '@/lib/api';
 import {ResourceView,useResource} from './resource';
@@ -8,5 +9,5 @@ import {Arena} from './arena';
 const subscribe=(f:()=>void)=>{window.addEventListener('popstate',f);return()=>window.removeEventListener('popstate',f)};
 function useParam(key:string){return useSyncExternalStore(subscribe,()=>new URLSearchParams(location.search).get(key)||'',()=> '')}
 const notEmpty=()=>false;
-export function LiveStoryEntry(){const id=useParam('id');const load=useCallback((signal:AbortSignal)=>id?api.story(id,signal):Promise.resolve(null),[id]);const {state,retry}=useResource(load,notEmpty);return <ResourceView state={state} retry={retry}>{story=>story?<StoryDetail story={story}/>:<p>समाचार भेटिएन · Story not found</p>}</ResourceView>}
+export function LiveStoryEntry(){const id=normalizeStoryId(useParam('id'));const load=useCallback((signal:AbortSignal)=>id?api.story(id,signal):Promise.resolve(null),[id]);const {state,retry}=useResource(load,notEmpty);return <ResourceView state={state} retry={retry}>{story=>story?<StoryDetail story={story}/>:<p>समाचार भेटिएन · Story not found</p>}</ResourceView>}
 export function ArenaEntry(){const id=useParam('story');const story=launchStories.find(s=>s.id===id||s.slug===id);return <Arena story={story}/>}

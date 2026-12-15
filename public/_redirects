@@ -1,4 +1,4 @@
-/n/:id /ne/story/read/?id=story_:id 302
-/e/:id /en/story/read/?id=story_:id 302
+/n/:id /ne/story/read/?id=:id 302
+/e/:id /en/story/read/?id=:id 302
 /l/:desk /ne/story/launch-:desk/ 302
 /f/:desk /en/story/launch-:desk/ 302
