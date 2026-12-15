@@ -128,21 +128,21 @@ async function consume(env,job){switch(job.type){case'tick':return handleTick(en
 async function storyList(env,url){
   const category=url.searchParams.get('category'),limit=Math.max(1,Math.min(30,Number(url.searchParams.get('limit'))||12)),cursor=Number(url.searchParams.get('before'))||2147483647;
   const q=category?env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND category=?1 AND published_at<?2 ORDER BY published_at DESC LIMIT ?3").bind(category,cursor,limit):env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND published_at<?1 ORDER BY published_at DESC LIMIT ?2").bind(cursor,limit);
-  const rows=(await q.all()).results;return j({ok:true,items:rows,next:rows.at(-1)?.published_at||null},{}, {'cache-control':'public,max-age=60,s-maxage=300'});
+  const rows=(await q.all()).results;return j({ok:true,items:rows,next:rows.at(-1)?.published_at||null},200,{'cache-control':'public,max-age=60,s-maxage=300'});
 }
 async function detail(env,id){
   const story=await env.DB.prepare("SELECT * FROM stories WHERE (id=?1 OR slug=?1) AND status IN ('published','corrected')").bind(id).first();if(!story)return err('story not found',404);
   const [sources,claims]=await Promise.all([env.DB.prepare('SELECT outlet_name,original_headline,url,published_at,content_hash FROM story_sources WHERE story_id=?1 ORDER BY published_at DESC').bind(story.id).all(),env.DB.prepare('SELECT id,text_ne,status,explanation_ne,evidence_json,confidence FROM claims WHERE story_id=?1').bind(story.id).all()]);
-  return j({ok:true,story:{...story,sources:sources.results,claims:claims.results.map(c=>({...c,evidence:JSON.parse(c.evidence_json||'[]'),evidence_json:undefined}))}},{},{'cache-control':'public,max-age=120,s-maxage=600'});
+  return j({ok:true,story:{...story,sources:sources.results,claims:claims.results.map(c=>({...c,evidence:JSON.parse(c.evidence_json||'[]'),evidence_json:undefined}))}},200,{'cache-control':'public,max-age=120,s-maxage=600'});
 }
 async function todayPoem(env){
   const date=nptDate(),p=await env.DB.prepare("SELECT * FROM poems WHERE published_date=?1 AND status='published'").bind(date).first();if(!p)return err('poem not published yet',404);
-  return j({ok:true,poem:{...p,lines:JSON.parse(p.lines_json),inspired_story_ids:JSON.parse(p.inspired_story_ids_json),lines_json:undefined,inspired_story_ids_json:undefined}},{},{'cache-control':'public,max-age=300,s-maxage=3600'});
+  return j({ok:true,poem:{...p,lines:JSON.parse(p.lines_json),inspired_story_ids:JSON.parse(p.inspired_story_ids_json),lines_json:undefined,inspired_story_ids_json:undefined}},200,{'cache-control':'public,max-age=300,s-maxage=3600'});
 }
 async function poemArchive(env,url){
   const theme=url.searchParams.get('theme'),page=Math.max(1,Number(url.searchParams.get('page'))||1),size=14,off=(page-1)*size;
   const q=theme?env.DB.prepare("SELECT id,published_date,title_ne,theme,mood,inspiration_ne,poet_note_ne,agent_version,provider,model,is_demo FROM poems WHERE status='published' AND theme=?1 ORDER BY published_date DESC LIMIT ?2 OFFSET ?3").bind(theme,size,off):env.DB.prepare("SELECT id,published_date,title_ne,theme,mood,inspiration_ne,poet_note_ne,agent_version,provider,model,is_demo FROM poems WHERE status='published' ORDER BY published_date DESC LIMIT ?1 OFFSET ?2").bind(size,off);
-  return j({ok:true,items:(await q.all()).results,page},{},{'cache-control':'public,max-age=300,s-maxage=3600'});
+  return j({ok:true,items:(await q.all()).results,page},200,{'cache-control':'public,max-age=300,s-maxage=3600'});
 }
 async function health(env,deep){
   const db=await env.DB.prepare('SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM poems) poems,(SELECT COUNT(*) FROM sources WHERE enabled=1) sources').first();
