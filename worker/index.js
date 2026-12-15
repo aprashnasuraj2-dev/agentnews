@@ -44,7 +44,7 @@ function independenceKey(sourceId,author=''){
   return 'outlet:'+String(sourceId).replace(/-(ne|en)$/,'');
 }
 function feedAllowed(source){
-  try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&(feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
+  try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&((source.id==='global-world-bbc'&&feed.hostname==='feeds.bbci.co.uk'&&home.hostname==='bbc.co.uk')||feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
 }
 function cors(req,env){
   const canonical=env.PUBLIC_ORIGIN||'https://aalochak-ai.pages.dev',origin=req.headers.get('origin');const allowed=!origin||origin===canonical;
