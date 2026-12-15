@@ -4,6 +4,8 @@
 
 import {exactRoute,admitRoute,settleRoute,failRoute,markRouteFailureUsage} from './control-plane.js';
 
+import {googleEnabled,googleFreeModel,googleModelPriority,quotaDay} from './google-policy.js';
+import {claimInvocation,completeInvocation,markInvocationUnknown} from './receipts.js';
 const TOOL_PROMPT='For this capability test, call the supplied check tool exactly once with value ready. Do not answer in prose.';
 const CHAT_PROMPT='Reply with OK only.';
 const TOOL={type:'function',function:{name:'check',description:'Synthetic no-side-effect capability check.',parameters:{type:'object',properties:{value:{type:'string',enum:['ready']}},required:['value'],additionalProperties:false}}};
@@ -17,19 +19,20 @@ function message(body){
 }
 function usage(body){return body?.usage||{}}
 async function one(env,route,{tool=false}={}){
-  const estimatedTokens=tool?160:64,admit=await admitRoute(env,route,{estimatedTokens});
+  const estimatedTokens=route.platform==='google'?1024:tool?160:64,admit=await admitRoute(env,route,{estimatedTokens,purpose:'qualification'});
   if(!admit.allowed)return {ok:false,code:'ADMISSION_'+String(admit.reason||'REFUSED').toUpperCase().replaceAll('-','_'),calls:0};
   const lease=admit.lease,start=Date.now();let status=599;
   try{
-    const body={model:route.model_id,messages:[{role:'user',content:tool?TOOL_PROMPT:CHAT_PROMPT}],stream:false,max_tokens:tool?64:32,temperature:0,...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(tool?{tools:[TOOL],tool_choice:{type:'function',function:{name:'check'}},...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{})};
+    const body={model:route.model_id,messages:[{role:'user',content:tool?TOOL_PROMPT:CHAT_PROMPT}],stream:false,max_tokens:route.platform==='google'?256:tool?64:32,temperature:0,...(route.platform==='google'?{reasoning_effort:'low'}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(tool?{tools:[TOOL],tool_choice:{type:'function',function:{name:'check'}},...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{})};
     const res=await fetch(route.base+'/chat/completions',{method:'POST',headers:headers(env,route),body:JSON.stringify(body),signal:AbortSignal.timeout(30_000)});status=res.status;const latency=Date.now()-start;
-    if(!res.ok){const text=(await res.text()).slice(0,500);const f=await failRoute(env,route,lease,{status,response:res,errorText:text});await markRouteFailureUsage(env,route,status,latency);return {ok:false,code:'HTTP_'+status,reason:f.reason,calls:1}}
+    if(!res.ok){const text=(await res.text()).slice(0,route.platform==='google'?8192:500);const f=await failRoute(env,route,lease,{status,response:res,errorText:text});await markRouteFailureUsage(env,route,status,latency);return {ok:false,code:'HTTP_'+status,reason:f.reason,calls:1}}
     const data=await res.json(),m=message(data),u=usage(data);if(!m){await settleRoute(env,lease,{promptTokens:u.prompt_tokens||0,completionTokens:u.completion_tokens||0});return {ok:false,code:'NO_MESSAGE',calls:1,semantic:true}}
     let semantic=null;
     if(tool){
       const calls=Array.isArray(m.tool_calls)?m.tool_calls:[];if(calls.length!==1||calls[0]?.function?.name!=='check'||String(m.content||'').trim())semantic='TOOL_SHAPE';
       if(!semantic){let args;try{args=JSON.parse(String(calls[0].function.arguments||''))}catch{semantic='TOOL_ARGS'}if(!semantic&&(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==1||args.value!=='ready'))semantic='TOOL_ARGS'}
     }else if(!String(m.content||'').trim())semantic='CHAT_EMPTY';
+    else if(route.platform==='google'&&!/^OK[.!]?$/i.test(String(m.content).trim()))semantic='CHAT_MISMATCH';
     await settleRoute(env,lease,{promptTokens:u.prompt_tokens||0,completionTokens:u.completion_tokens||0});
     if(semantic)return {ok:false,code:semantic,calls:1,semantic:true,usage:{prompt_tokens:u.prompt_tokens||0,completion_tokens:u.completion_tokens||0}};
     return {ok:true,calls:1,usage:{prompt_tokens:u.prompt_tokens||0,completion_tokens:u.completion_tokens||0}};
@@ -50,4 +53,19 @@ export async function qualifyExactRoute(env,{platform,model,checkTools=true}={})
     env.DB.prepare("UPDATE provider_models SET supports_tools=CASE WHEN ?3=1 THEN 1 ELSE supports_tools END,tools_qualified=?3 WHERE platform=?1 AND model_id=?2").bind(route.platform,route.model_id,toolsOk)
   ]);
   return {status:passed?'passed':'refused',provider:route.platform,model:route.model_id,calls,chatVerified:chat.ok,toolCallVerified:toolsOk===1,toolCode:checkTools&&probe&&!probe.ok?probe.code:null,elapsedMs:Date.now()-started,code:passed?null:(chat.code||'QUALIFICATION_REFUSED')};
+}
+
+// Reuse the six-hour catalog job. No separate cron and at most one synthetic chat probe per refresh.
+export async function qualifyGoogleBackup(env,{runId}={}){
+ if(!googleEnabled(env))return {status:'skipped',reason:'free-project-not-confirmed-or-secret-missing',calls:0};
+ const time=Date.now(),day=quotaDay('google',time);
+ const rows=(await env.DB.prepare("SELECT m.model_id,q.status,q.expires_at,q.qualified_at FROM provider_models m LEFT JOIN provider_qualifications q ON q.platform=m.platform AND q.model_id=m.model_id WHERE m.platform='google' AND m.enabled=1 AND m.free_eligible=1 ORDER BY m.model_id").all()).results;
+ const candidates=rows.filter(r=>googleFreeModel(r.model_id)&&!(r.status==='passed'&&r.expires_at>time+24*3600000)&&!(r.status==='refused'&&r.qualified_at>time-24*3600000)).sort((a,b)=>googleModelPriority(a.model_id)-googleModelPriority(b.model_id));
+ for(const r of candidates){
+  const operationKey='google:qualify:'+r.model_id+':'+day;
+  if(!await claimInvocation(env,{operationKey,runId:runId||'google_'+crypto.randomUUID(),version:'google-backup/1'}))continue;
+  try{const result=await qualifyExactRoute(env,{platform:'google',model:r.model_id,checkTools:false});await completeInvocation(env,operationKey);return result}
+  catch(e){await markInvocationUnknown(env,operationKey).catch(()=>{});return {status:'refused',reason:'qualification-failed',calls:1}}
+ }
+ return {status:'skipped',reason:'qualified-or-no-eligible-candidate',calls:0};
 }
