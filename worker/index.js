@@ -36,7 +36,7 @@ async function ingestSource(env,source,runId){
   const res=await fetch(source.feed_url,{headers,signal:AbortSignal.timeout(12_000)});
   if(res.status===304){await event(env,runId,'सङ्कलक','collect','स्रोतमा नयाँ RSS सामग्री भेटिएन।',{source:source.id});return 0}
   if(!res.ok)throw new Error('feed '+source.id+' returned '+res.status);
-  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,80);
+  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,12);
   if(!items.length)throw new Error('feed '+source.id+' contained no parseable items ('+type+')');
   let inserted=0;
   for(const item of items){
