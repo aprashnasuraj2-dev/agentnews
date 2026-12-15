@@ -254,7 +254,14 @@ async function handleTick(env,job){
     if(repair?.article_id)await enqueue(env,{type:'analyze',articleId:repair.article_id,force:true,revision:repairRevision},120);
     await pumpWork(env,'poem');await pumpWork(env,'accountability');await pumpWork(env,'accountability');await pumpWork(env,'forgotten_check');await pumpWork(env,'satire');
   }
-  if(!(await pumpWork(env,'analyze')))await pumpWork(env);
+  // Dedicated bounded lanes prevent creative work from starving without taking news priority away.
+  // Each Cron tick still gives fresh news first choice; one due creative lane gets an independent lease opportunity every 30 minutes.
+  await pumpWork(env,'analyze');
+  if(m%30===0)await pumpWork(env,'accountability');
+  else if(m%30===10)await pumpWork(env,'satire');
+  else if(m%30===20)await pumpWork(env,'poem');
+  if(m===30)await pumpWork(env,'forgotten_check');
+  await pumpWork(env);
 }
 async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function handleReleaseProbe(env,job){
