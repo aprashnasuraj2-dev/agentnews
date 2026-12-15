@@ -23,9 +23,9 @@ function escapeJsonStringControls(raw){
    if(escaped){out+=ch;escaped=false;continue}
    if(ch==='\\\\'){out+=ch;escaped=true;continue}
    if(ch==='"'){out+=ch;inside=false;continue}
-   if(ch==='\n'){out+='\\\\n';continue}
-   if(ch==='\r'){out+='\\\\r';continue}
-   if(ch==='\t'){out+='\\\\t';continue}
+   if(ch==='\n'){out+='\\n';continue}
+   if(ch==='\r'){out+='\\r';continue}
+   if(ch==='\t'){out+='\\t';continue}
    out+=ch;continue;
   }
   out+=ch;if(ch==='"')inside=true;
