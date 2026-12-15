@@ -43,7 +43,22 @@ export function titleSimilarity(a,b){
   const union=new Set([...A,...B]).size,jaccard=intersection/union,containment=intersection/Math.min(A.length,B.length);
   return Math.round((0.65*jaccard+0.35*containment)*1000)/1000;
 }
+
+// Conservative bilingual event signatures: require action, subject and institution.
+// Never merge on broad topic words alone; unknown events retain lexical matching.
+export function bilingualEventKey(title){
+ const t=String(title||'').normalize('NFKC').toLowerCase();
+ const president=/राष्ट्रपति|president|paudel|poudel|पौडेल/u.test(t);
+ const house=/प्रतिनिधि\s*सभा|प्रतिनिधिसभा|संसद|house of representatives|parliament/u.test(t);
+ const summons=/आह्वान|बोलाउन|बोलाए|बोलाय|बुलाय|summon|convene|call[s ]/u.test(t);
+ const session=/अधिवेशन|सत्र|session|sitting/u.test(t);
+ // Exclude demands, proposed meetings, cancellation and adjournment, which are distinct events.
+ const notEvent=/माग गरे|माग गर्दै|आह्वान गर्न माग|स्थगित|रद्द|demand[s ]|urge[s ]|request[s ]|cancel|adjourn|postpone|meeting with/u.test(t);
+ if(president&&house&&summons&&session&&!notEvent)return 'nepal-president-house-session-summoned';
+ return null;
+}
+
 export function bestTitleCluster(title,rows,{threshold=.46}={}){
-  let best=null;for(const row of rows||[]){const score=titleSimilarity(title,row.title);if(score>=threshold&&(!best||score>best.score))best={row,score}}
+  let best=null;const event=bilingualEventKey(title);for(const row of rows||[]){const score=event&&event===bilingualEventKey(row.title)?0.95:titleSimilarity(title,row.title);if(score>=threshold&&(!best||score>best.score))best={row,score}}
   return best;
 }
