@@ -5,7 +5,7 @@ import {providerStatus} from './providers.js';
 import {refreshAllCatalogs,hasQualifiedRoute} from './control-plane.js';
 import {NEWS_PLAN,POEM_PLAN,SATIRE_PLAN} from './task-plan.js';
 import {claimInvocation,completeInvocation,markInvocationUnknown,sealExecutionReceipt} from './receipts.js';
-import {qualifyExactRoute} from './qualification.js';
+import {qualifyExactRoute,qualifyGoogleBackup} from './qualification.js';
 export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 import {researchStatus,searchDiscovery} from './research-tools.js';
@@ -191,7 +191,7 @@ async function handleQualification(env,job){
     return result;
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
-async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env);await event(env,runId,'राउटर','catalog','प्रदायक model catalog metadata मात्र refresh गरियो; inference probe चलाइएन।',{result});await finishRun(env,runId,'succeeded')}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
+async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env),google=await qualifyGoogleBackup(env,{runId});await event(env,runId,'राउटर','catalog','प्रदायक model catalog refresh र सीमित Google backup qualification सम्पन्न।',{result,google});await finishRun(env,runId,'succeeded',{requests:google.calls||0})}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
 async function handleTick(env,job){
   const d=new Date(job.scheduledAt||Date.now()),m=d.getUTCMinutes(),h=d.getUTCHours();
   if(m%10===0)await enqueue(env,{type:'ingest'});
