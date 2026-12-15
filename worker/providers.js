@@ -3,7 +3,7 @@ import {PROVIDERS,routeCandidates,admitRoute,settleRoute,failRoute,markRouteSucc
 
 function estimateTokens(messages,maxTokens){const chars=JSON.stringify(messages).length;return Math.max(64,Math.ceil(chars/4)+(Number(maxTokens)||0))}
 function secretFor(env,route){return route.secret?env[route.secret]:null}
-function headers(env,route){const h={'content-type':'application/json','accept':'application/json'};const key=secretFor(env,route);if(key)h.Authorization='Bearer '+key;return h}
+function headers(env,route){const h={'content-type':'application/json','accept':'application/json',...(route.extraHeaders||{})};const key=secretFor(env,route);if(key)h.Authorization='Bearer '+key;return h}
 function maxAttempts(env){const n=Number(env.MAX_ROUTE_ATTEMPTS);return Number.isInteger(n)&&n>=1&&n<=5?n:3}
 function assistantMessage(body){
   const msg=body?.choices?.[0]?.message;if(!msg||typeof msg!=='object')throw new Error('provider returned no assistant message');
@@ -23,7 +23,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
     if(!admission.allowed){decisions.push({provider:route.platform,model:route.model_id,decision:'skipped',reason:admission.reason});continue}
     const lease=admission.lease,start=Date.now();let status=599;
     try{
-      const payload={model:route.model_id,messages,temperature,max_tokens:maxTokens,stream:false,...(requiresTools?{tools,tool_choice:'auto'}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{})};
+      const payload={model:route.model_id,messages,temperature,max_tokens:maxTokens,stream:false,...(requiresTools?{tools,tool_choice:'auto',...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{})};
       const requestSignal=signal?AbortSignal.any([signal,AbortSignal.timeout(45_000)]):AbortSignal.timeout(45_000);
       const res=await fetch(route.base+'/chat/completions',{method:'POST',headers:headers(env,route),body:JSON.stringify(payload),signal:requestSignal});status=res.status;const latency=Date.now()-start;
       if(!res.ok){const text=(await res.text()).slice(0,700);const f=await failRoute(env,route,lease,{status,response:res,errorText:text});await markRouteFailureUsage(env,route,status,latency);decisions.push({provider:route.platform,model:route.model_id,decision:'failed',status,reason:f.reason,learned:f.learned});continue}
