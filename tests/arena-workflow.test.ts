@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {lanes,workflowFrame} from '../lib/arena-workflow';
+test('local news workflow hands a document from collector to writer, then processes it',()=>{const s=lanes[0].steps;assert.equal(workflowFrame(s,2).step.role,'sankalak');const f=workflowFrame(s,5.5);assert.equal(f.previous.role,'sankalak');assert.equal(f.step.role,'lekhak');assert.equal(f.phase,'transfer');assert.equal(workflowFrame(s,7.5).phase,'work')});
+test('local court alternates advocate and opponent before judgment',()=>{const s=lanes[2].steps;assert.deepEqual(s.map(x=>x.role),['adhivakta','pratibadi','adhivakta','pratibadi','nyayadhish']);assert.equal(workflowFrame(s,29).index,0)});

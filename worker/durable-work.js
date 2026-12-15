@@ -1,4 +1,3 @@
-import {publishActivity} from './activity.js';
 // Existing Cron drives a bounded persistent queue; no sleeping Worker or retry storm.
 const now=()=>Math.floor(Date.now()/1000);
 const DAY=86400;
@@ -93,5 +92,5 @@ export async function executeWork(env,message,consume){
   if(safe&&current.operation_key&&current.run_id)stmts.push(env.DB.prepare("DELETE FROM execution_fences WHERE operation_key=?1 AND run_id=?2 AND state='consumed_or_unknown' AND EXISTS(SELECT 1 FROM newsroom_work WHERE id=?3 AND lease_token=?4 AND state='leased' AND phase='before_dispatch')").bind(current.operation_key,current.run_id,w.id,w.lease_token));
   stmts.push(env.DB.prepare("UPDATE newsroom_work SET state=?3,reason=?4,due_at=?5,lease_token=NULL,lease_until=NULL,updated_at=?6 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,next,reason,t+(e?.code==='COURT_STAGE_NEXT'?60:retryDelay(current.attempts,e?.retrySeconds)),t));
   await env.DB.batch(stmts);
- }finally{if(w.type!=='release_probe')await publishActivity(env)}
+ }
 }
