@@ -1,5 +1,5 @@
 import {infer,parseJsonObject} from './providers.js';
-import {NEPALI_EDITORIAL_POLICY,assertPublicNepali,editorialPurpose} from './nepali-editorial.js';
+import {NEPALI_EDITORIAL_POLICY,assertPublicNepali,repairPublicNepali,editorialPurpose} from './nepali-editorial.js';
 
 const DEFAULTS=Object.freeze({maxModelCalls:4,maxToolCalls:6,maxTotalCalls:8,maxSteps:4,maxContextBytes:48_000,maxOutputChars:12_000,timeoutMs:75_000});
 const MAXIMA=Object.freeze({maxModelCalls:10,maxToolCalls:12,maxTotalCalls:16,maxSteps:8,maxContextBytes:96_000,maxOutputChars:24_000,timeoutMs:420_000});
@@ -32,14 +32,14 @@ export async function runAgent(env,{messages,tools=[],limits:rawLimits={},temper
   const budget=new ExecutionBudget(rawLimits),approved=normalizeTools(tools),byName=new Map(approved.map(t=>[t.name,t])),conversation=structuredClone(messages),seenCalls=new Set(),deadline=AbortSignal.timeout(budget.limits.timeoutMs);
   const publicEditorial=editorialPurpose(purpose);
   if(publicEditorial){const sys=conversation.find(m=>m.role==='system');if(sys)sys.content=String(sys.content||'')+'\n\n'+NEPALI_EDITORIAL_POLICY;else conversation.unshift({role:'system',content:NEPALI_EDITORIAL_POLICY})}
-  const admission=publicEditorial?(raw)=>{if(purpose!=='analysis')assertPublicNepali(parseJsonObject(raw));if(validate)validate(raw)}:validate;
+  const admission=publicEditorial?(raw)=>{const repaired=assertPublicNepali(repairPublicNepali(parseJsonObject(raw)));if(validate)validate(JSON.stringify(repaired))}:validate;
   for(;;){
     budget.nextStep();budget.checkContext(conversation);budget.consumeModel();
     const r=await infer(env,{messages:conversation,tools:approved.length?toolEnvelope(approved):undefined,temperature,maxTokens,purpose,signal:deadline,validate:admission,jsonSchema});
     budget.routes.push({provider:r.provider,model:r.model,decisions:r.decisions});
     const msg=r.message||{role:'assistant',content:r.text||''};budget.addOutput(msg.content||'');
     const calls=Array.isArray(msg.tool_calls)?msg.tool_calls:[];
-    if(!calls.length)return {text:msg.content||'',message:msg,route:r,receipt:budget.receipt()};
+    if(!calls.length){const text=publicEditorial?JSON.stringify(assertPublicNepali(repairPublicNepali(parseJsonObject(msg.content||'')))):(msg.content||'');return {text,message:{...msg,content:text},route:r,receipt:budget.receipt()}};
     if(!approved.length||calls.length>4)throw new Error('UNEXPECTED_TOOL_CALL');
     budget.consumeTool(calls.length);conversation.push({role:'assistant',content:msg.content??null,tool_calls:calls});
     for(const call of calls){
