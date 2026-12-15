@@ -72,6 +72,18 @@ async function recordSourceFailure(env,sourceId,error){
   await env.DB.prepare("INSERT INTO source_health(source_id,consecutive_failures,next_attempt_at,last_status,last_error,last_success_at) VALUES(?1,?2,?3,?4,?5,NULL) ON CONFLICT(source_id) DO UPDATE SET consecutive_failures=excluded.consecutive_failures,next_attempt_at=excluded.next_attempt_at,last_status=excluded.last_status,last_error=excluded.last_error").bind(sourceId,count,now+delay,status,text).run();
   return {count,retryAfterSeconds:delay,status};
 }
+
+function sourceDesk(source){return source.language==='ne'?'domestic':source.id.startsWith('global-tech-')?'tech':source.id.startsWith('global-world-')?'international':null}
+function inSourceDesk(source,item){
+ const desk=sourceDesk(source);if(!desk)return false;
+ const title=String(item.title||'').normalize('NFC'),path=String(item.url||'').toLowerCase();
+ const domesticEN=/\b(nepal|nepali|kathmandu|pokhara|lalitpur|biratnagar)\b/i.test(title);
+ if(desk!=='domestic')return !domesticEN&&/[A-Za-z]/.test(title);
+ if(!/[\u0900-\u097f]/u.test(title))return false;
+ // Explicit international/technology desks are covered by English feeds, not duplicate domestic editions.
+ return !/\/(?:international|world|technology|tech|ai)(?:\/|$|[?#])/i.test(path);
+}
+
 async function ingestSource(env,source,runId){
   if(!feedAllowed(source))throw new Error('feed origin refused for '+source.id);
   const headers={'user-agent':'AalochakBot/1.5 (+https://aalochak-ai.pages.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
@@ -81,10 +93,11 @@ async function ingestSource(env,source,runId){
   if(!res.ok)throw new Error('feed '+source.id+' returned '+res.status);
   const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,6);
   if(!items.length)throw new Error('feed '+source.id+' contained no parseable items ('+type+')');
-  const recent=(await env.DB.prepare("SELECT id,source_id,title,author,cluster_key,published_at,fetched_at FROM raw_articles WHERE source_id<>?1 AND fetched_at>?2 ORDER BY fetched_at DESC LIMIT 60").bind(source.id,nowSec()-48*3600).all()).results;
+  const recent=(await env.DB.prepare("SELECT r.id,r.source_id,r.title,r.author,r.cluster_key,r.published_at,r.fetched_at FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.source_id<>?1 AND r.fetched_at>?2 AND s.language=?3 AND s.enabled=1 ORDER BY r.fetched_at DESC LIMIT 60").bind(source.id,nowSec()-48*3600,source.language).all()).results;
   const ready=await hasQualifiedRoute(env,{requiresTools:env.AGENT_TOOLS_ENABLED==='true'});
   let inserted=0,queued=0,matched=0;
   for(const item of items){
+    if(!inSourceDesk(source,item))continue;
     let canonical;try{canonical=canonicalizeUrl(item.url)}catch{continue}
     const hash=await sha256(source.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet),id='article_'+hash.slice(0,24),fetched=nowSec();
     const old=await env.DB.prepare('SELECT id,title,content_hash FROM raw_articles WHERE url=?1').bind(canonical).first();
@@ -113,8 +126,8 @@ async function handleAnalyze(env,job){
   try{
     const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||article.status==='analyzed'){await finishRun(env,runId,'skipped');return}
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
-    const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');
-    const related=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key).all()).results;
+    const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');if(!source.enabled||!inSourceDesk(source,{title:article.title,url:article.url})){await finishRun(env,runId,'skipped',{error:'outside_active_news_desk'});return;}
+    const related=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key,source.language).all()).results;
     const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size||1;
     if(sourceCount<2){if(env.__work)throw deferred('waiting_for_independent_sources',7200);await finishRun(env,runId,'skipped',{error:'waiting for independent coverage'});return}
     operationKey='analysis-cluster:'+await sha256(article.cluster_key);
@@ -122,6 +135,7 @@ async function handleAnalyze(env,job){
     await event(env,runId,'सङ्कलक','context','स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
     await event(env,runId,'लेखक','write','एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।',{articleId:article.id});
     const x=await analyzeArticle(env,article,source);
+    if(sourceDesk(source)==='tech')x.category='tech';else if(sourceDesk(source)==='international'&&!['tech','market','economy','health','environment','sports','entertainment'].includes(x.category))x.category='international';
     await event(env,runId,'विश्लेषक','analyze','कारण, संयन्त्र, छुटेको सन्दर्भ र नेपालका लागि अर्थ संरचित गरियो।',{confidence:x.confidence});
     const editorialIssues=[];
     const prose=[x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.simple_ne].join('\n');
