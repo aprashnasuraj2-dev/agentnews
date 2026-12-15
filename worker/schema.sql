@@ -436,3 +436,12 @@ CREATE TABLE IF NOT EXISTS forgotten_search_runs (
  story_id TEXT NOT NULL REFERENCES stories(id),
  claimed_at INTEGER NOT NULL
 );
+
+-- A validated output is recoverable without a second provider request.
+CREATE TABLE IF NOT EXISTS newsroom_checkpoints (
+ work_id TEXT PRIMARY KEY REFERENCES newsroom_work(id) ON DELETE CASCADE,
+ operation_key TEXT NOT NULL,
+ run_id TEXT NOT NULL,
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+ created_at INTEGER NOT NULL
+);
