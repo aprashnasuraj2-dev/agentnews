@@ -116,7 +116,7 @@ async function makeShareCard(poem:Poem):Promise<Blob>{
   let font=36;ctx.font=font+'px '+serif;let lines=source.flatMap(wrap);while(lines.length*font*1.6>280&&font>18){font-=2;ctx.font=font+'px '+serif;lines=source.flatMap(wrap)}
   const gap=font*1.6,first=355-(lines.length-1)*gap/2;
   lines.forEach((line,i)=>ctx.fillText(line,600,first+i*gap));
-  ctx.fillStyle='#526071';ctx.font='19px '+sans;ctx.fillText('AI-written original poem · DEMO DATA · '+poem.date,600,565);
+  ctx.fillStyle='#526071';ctx.font='19px '+sans;ctx.fillText('AI-written original poem · '+poem.date,600,565);
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Image export failed')),'image/png'));
 }
 function PoemActions({poem}:{poem:Poem}){
@@ -126,7 +126,7 @@ function PoemActions({poem}:{poem:Poem}){
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const reactions=[['moved',t('मन छोयो','Moved')],['thoughtful',t('सोच्न बाध्य बनायो','Thoughtful')],['hopeful',t('आशा जाग्यो','Hopeful')]] as const;
-  const content=[poem.titleNe,...poem.linesNe,'AI-written original poem · DEMO DATA · '+poem.date].join('\n');
+  const content=[poem.titleNe,...poem.linesNe,'AI-written original poem · '+poem.date].join('\n');
   async function copy(value:string){try{await navigator.clipboard.writeText(value);setNotice(tr(t('प्रतिलिपि भयो।','Copied.')))}catch{setNotice(tr(t('प्रतिलिपि गर्न सकिएन। कविता छानेर आफैँ प्रतिलिपि गर्न सक्नुहुन्छ।','Copy unavailable. Select the poem text to copy it manually.')))}}
   async function card(){
     setBusy(true);

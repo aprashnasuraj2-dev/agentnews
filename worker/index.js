@@ -280,12 +280,12 @@ export default{
   async fetch(request,env,ctx){
     const url=new URL(request.url),path=url.pathname;
     // Worker-hosted static fallback: public routes use KV only.
-    if(url.hostname.endsWith('.workers.dev')){
+    if(url.hostname.endsWith('.workers.dev')||url.hostname===new URL(env.PUBLIC_ORIGIN||'https://nepaliaiagent.pages.dev').hostname||url.hostname==='agentnews.internal'){
       if(/^\/(ne|en)\/story\/read\/?$/.test(path))return renderSharedStory(env,request,ctx);
       if(path.startsWith('/api/public/'))return publicSnapshot({request,env,params:{path:path.slice('/api/public/'.length).split('/')},waitUntil:p=>ctx.waitUntil(p)});
       if(path==='/sitemap.xml')return publicSitemap({request,env,waitUntil:p=>ctx.waitUntil(p)});
       if(path==='/robots.txt')return new Response(['User-agent: *','Allow: /','Disallow: /api/','Disallow: /ne/story/story-','Disallow: /en/story/story-','Sitemap: '+url.origin+'/sitemap.xml'].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'public,max-age=3600'}});
-      if(path==='/api/health')return j({ok:true,service:'aalochak-public',release:AGENT_VERSION});
+      if(path==='/api/health')return j({ok:true});
       if(path==='/api/agents/profiles')return j({ok:true,items:publicAgentProfiles()});
       if(path.startsWith('/api/'))return err('not found',404);
       return env.ASSETS?env.ASSETS.fetch(request):err('not found',404);
@@ -293,7 +293,7 @@ export default{
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors(request,env),'access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'}});
     try{
       let response;
-      if(path==='/api/health')response=await health(env,url.searchParams.get('deep')==='1');
+      if(path==='/api/health')response=j({ok:true});
       else if(path.startsWith('/api/public/accountability/')){if(request.method!=='GET')response=err('method not allowed',405);else{const kind=path.slice('/api/public/accountability/'.length);const canonical=new Request(url.origin+'/api/public/accountability/'+kind);response=await cachedGet(canonical,ctx,300,()=>accountabilityResponse(env,kind));}}
       else if(path==='/api/stories')response=await cachedGet(request,ctx,120,()=>storyList(env,url));
       else if(path.startsWith('/api/stories/'))response=await cachedGet(request,ctx,600,()=>detail(env,decodeURIComponent(path.slice(13))));

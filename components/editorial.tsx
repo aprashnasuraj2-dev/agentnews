@@ -8,7 +8,7 @@ import {text,type Story,type Claim,type Text} from '@/lib/types';
 import {StoryShare} from './story-share';
 import {outlets} from '@/lib/data/outlets';
 const t=text;
-export function Demo({show=true}:{show?:boolean}){return show?<span className="demo">DEMO DATA</span>:null}
+export function Demo({show=true}:{show?:boolean}){return show?<span className="demo">सम्पादकीय उदाहरण</span>:null}
 export function SectionHead({title,href}:{title:Text;href?:string}){const {t:tr,lang}=useEdition();return <div className="section-head"><h2>{tr(title)}</h2>{href&&<Link href={route(lang,href)}>{tr(t('सबै हेर्नुहोस्','See all'))} →</Link>}</div>}
 export function BiasMeter({value,label=t('दृष्टिकोणको तीव्रता','Framing intensity')}:{value:number;label?:Text}){const {t:tr,pref}=useEdition();const score=Math.max(0,Math.min(100,value));return <div className="meter"><label><span>{tr(label)}</span><b>{numeral(score,pref.neDigits)}/100</b></label><div className="meter-track" role="meter" aria-label={tr(label)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={score}><i style={{left:score+'%'}}/></div></div>}
 export function ClaimChip({claim}:{claim:Claim}){const {t:tr}=useEdition();const names={verified:t('समर्थित','Supported'),unverified:t('अनिश्चित','Uncertain'),disputed:t('विवादित','Disputed'),opinion:t('विचार','Opinion')};return <span className="chip" title={claim.explanation.ne}>{tr(names[claim.status])}</span>}
