@@ -7,8 +7,10 @@ function headers(env,route){const h={'content-type':'application/json','accept':
 function maxAttempts(env){const n=Number(env.MAX_ROUTE_ATTEMPTS);return Number.isInteger(n)&&n>=1&&n<=5?n:3}
 function assistantMessage(body){
   const msg=body?.choices?.[0]?.message;if(!msg||typeof msg!=='object')throw new Error('provider returned no assistant message');
-  const content=typeof msg.content==='string'?msg.content:msg.content==null?null:Array.isArray(msg.content)?msg.content.map(x=>typeof x==='string'?x:x?.text||'').join(''):'';
   const tool_calls=Array.isArray(msg.tool_calls)?msg.tool_calls.map(c=>({id:String(c?.id||''),type:'function',function:{name:String(c?.function?.name||''),arguments:String(c?.function?.arguments||'')}})):[];
+  let content=typeof msg.content==='string'?msg.content:msg.content==null?null:Array.isArray(msg.content)?msg.content.map(x=>typeof x==='string'?x:x?.text||'').join(''):'';
+  if(!tool_calls.length&&(content==null||content==='')){const reasoning=typeof msg.reasoning_content==='string'&&msg.reasoning_content?msg.reasoning_content:(typeof msg.reasoning==='string'&&msg.reasoning?msg.reasoning:null);if(reasoning)content=reasoning}
+  if(typeof content==='string'){const m=content.match(/^\s*<think>([\s\S]*?)<\/think>\s*([\s\S]*)$/i);if(m){const visible=m[2].trim();content=visible||m[1].trim()}}
   return {role:'assistant',content,tool_calls:tool_calls.length?tool_calls:undefined};
 }
 export function parseJsonObject(raw){
