@@ -33,3 +33,18 @@ export function canonicalizeUrl(raw){
 export function titleKey(title){
   return title.toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>2).slice(0,12).sort().join('-');
 }
+
+const stopwords=new Set('the a an and or but in on at to for of from by with as is are was were be been being this that these those after before over under into amid says said say new latest nepal nepali government govt minister president party court police today yesterday tomorrow its their his her who what why how when where'.split(' '));
+export function titleTokens(title){
+  return [...new Set(String(title||'').toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>2&&!stopwords.has(x)).slice(0,24))];
+}
+export function titleSimilarity(a,b){
+  const A=titleTokens(a),B=titleTokens(b);if(A.length<3||B.length<3)return 0;
+  const bs=new Set(B),intersection=A.filter(x=>bs.has(x)).length;if(intersection<3)return 0;
+  const union=new Set([...A,...B]).size,jaccard=intersection/union,containment=intersection/Math.min(A.length,B.length);
+  return Math.round((0.65*jaccard+0.35*containment)*1000)/1000;
+}
+export function bestTitleCluster(title,rows,{threshold=.46}={}){
+  let best=null;for(const row of rows||[]){const score=titleSimilarity(title,row.title);if(score>=threshold&&(!best||score>best.score))best={row,score}}
+  return best;
+}

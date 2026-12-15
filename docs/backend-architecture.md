@@ -52,3 +52,7 @@ Route qualification is separate from catalog discovery. It is manual/internal on
 
 ## Duplicate dispatch and receipts
 Every model-producing job claims a permanent logical invocation fence before provider contact. A retry cannot repeat an already consumed or outcome-unknown invocation. Successful news, poem and satire jobs write a hash-linked execution receipt containing only safe metadata: task plan, provider/model identity, call counts, source content hashes and publication decision. Prompts, article prose, generated prose and credentials are deliberately excluded. The deterministic task plan records which stages are model-backed versus policy/admission stages so the UI must not misrepresent five logical newsroom stages as five independent model calls.
+
+
+## Source admission and inference conservation
+Only HTTPS feed URLs on the source's own site/subdomain are fetched. Full-page scraping is not used. The verified Republica public `/feeds` feed joins The Kathmandu Post as a second source. Headlines are clustered deterministically over a 48-hour/60-row bounded window using token overlap; at least three significant shared tokens and a weighted Jaccard/containment score of 0.46 are required. Common wire bylines (RSS Nepal, Reuters, AP, AFP) collapse to one independence key, so two outlets carrying the same wire copy do not count as two independent sources. Single-source items remain metadata-only `new` rows and consume **zero LLM calls**; only independently matched clusters are queued for analysis.

@@ -1,5 +1,5 @@
 /* eslint-disable */
-import {parseFeed,canonicalizeUrl,titleKey} from './rss.js';
+import {parseFeed,canonicalizeUrl,titleKey,bestTitleCluster} from './rss.js';
 import {providerStatus} from './providers.js';
 import {refreshAllCatalogs,hasQualifiedRoute} from './control-plane.js';
 import {NEWS_PLAN,POEM_PLAN,SATIRE_PLAN} from './task-plan.js';
@@ -9,7 +9,7 @@ export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/1.2.0';
+const AGENT_VERSION='aalochak-newsroom/1.3.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -25,6 +25,17 @@ async function cachedGet(request,ctx,ttl,produce){
 async function sha256(value){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function nptDate(ms=Date.now()){return new Date(ms+20_700_000).toISOString().slice(0,10)}
 function safeSlug(value){return value.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,72)||'story'}
+function independenceKey(sourceId,author=''){
+  const a=String(author||'').toLowerCase();
+  if(/rastriya samachar|\brss\b/.test(a))return 'wire:rss-nepal';
+  if(/reuters/.test(a))return 'wire:reuters';
+  if(/associated press|\bap\b/.test(a))return 'wire:ap';
+  if(/agence france|\bafp\b/.test(a))return 'wire:afp';
+  return 'outlet:'+sourceId;
+}
+function feedAllowed(source){
+  try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&(feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
+}
 function cors(req,env){
   const canonical=env.PUBLIC_ORIGIN||'https://aalochak-ai.pages.dev',origin=req.headers.get('origin');const allowed=!origin||origin===canonical;
   return allowed?{'access-control-allow-origin':origin||canonical,'vary':'Origin'}:{};
@@ -44,30 +55,31 @@ async function startRun(env,type,source,meta={}){const id=uid('run');await env.D
 async function finishRun(env,id,state,extra={}){await env.DB.prepare("UPDATE agent_runs SET state=?2,finished_at=?3,error=?4,provider=COALESCE(?5,provider),model=COALESCE(?6,model),request_count=request_count+?7 WHERE id=?1").bind(id,state,nowSec(),extra.error||null,extra.provider||null,extra.model||null,extra.requests||0).run()}
 async function enqueue(env,body,delaySeconds=0){await env.JOBS.send(body,{delaySeconds})}
 async function ingestSource(env,source,runId){
-  const headers={'user-agent':'AalochakBot/1.1 (+https://aalochak-ai.pages.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
+  if(!feedAllowed(source))throw new Error('feed origin refused for '+source.id);
+  const headers={'user-agent':'AalochakBot/1.3 (+https://aalochak-ai.pages.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
   if(source.etag)headers['if-none-match']=source.etag;if(source.last_modified)headers['if-modified-since']=source.last_modified;
   const res=await fetch(source.feed_url,{headers,signal:AbortSignal.timeout(12_000)});
   if(res.status===304){await event(env,runId,'सङ्कलक','collect','स्रोतमा नयाँ RSS सामग्री भेटिएन।',{source:source.id});return 0}
   if(!res.ok)throw new Error('feed '+source.id+' returned '+res.status);
-  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,12);
+  const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000),items=parseFeed(body).slice(0,8);
   if(!items.length)throw new Error('feed '+source.id+' contained no parseable items ('+type+')');
-  let inserted=0;
+  const recent=(await env.DB.prepare("SELECT id,source_id,title,author,cluster_key,published_at,fetched_at FROM raw_articles WHERE source_id<>?1 AND fetched_at>?2 ORDER BY fetched_at DESC LIMIT 60").bind(source.id,nowSec()-48*3600).all()).results;
+  const ready=await hasQualifiedRoute(env,{requiresTools:env.AGENT_TOOLS_ENABLED==='true'});
+  let inserted=0,queued=0,matched=0;
   for(const item of items){
     let canonical;try{canonical=canonicalizeUrl(item.url)}catch{continue}
-    const hash=await sha256(source.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet);
-    const id='article_'+hash.slice(0,24),fetched=nowSec(),key=titleKey(item.title);
+    const hash=await sha256(source.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet),id='article_'+hash.slice(0,24),fetched=nowSec();
     const old=await env.DB.prepare('SELECT id,title,content_hash FROM raw_articles WHERE url=?1').bind(canonical).first();
-    if(old){
-      if(old.title!==item.title)await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(old.id,item.title,fetched).run();
-      continue;
-    }
+    if(old){if(old.title!==item.title)await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(old.id,item.title,fetched).run();continue}
+    const match=bestTitleCluster(item.title,recent),independent=match&&independenceKey(source.id,item.author)!==independenceKey(match.row.source_id,match.row.author);
+    const key=match?.row?.cluster_key||titleKey(item.title),status=independent?'queued':'new';
     await env.DB.prepare(`INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key)
-      VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,'queued',?10)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,key).run();
+      VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,status,key).run();
     await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(id,item.title,fetched).run();
-    await enqueue(env,{type:'analyze',articleId:id},Math.min(inserted*2,120));inserted++;
+    inserted++;if(match)matched++;if(independent){queued++;if(ready)await enqueue(env,{type:'analyze',articleId:id},Math.min((queued-1)*15,120))}
   }
   await env.DB.prepare('UPDATE sources SET last_fetched_at=?2,etag=?3,last_modified=?4 WHERE id=?1').bind(source.id,nowSec(),res.headers.get('etag'),res.headers.get('last-modified')).run();
-  await event(env,runId,'सङ्कलक','collect','RSS बाट नयाँ स्रोत-सन्दर्भ सङ्कलन गरियो।',{source:source.id,items:items.length,queued:inserted});
+  await event(env,runId,'सङ्कलक','collect','RSS metadata सङ्कलन र cross-outlet clustering पूरा भयो।',{source:source.id,items:items.length,inserted,matched,queuedForAnalysis:queued,inferenceReady:ready});
   return inserted;
 }
 async function handleIngest(env,job){
@@ -85,7 +97,7 @@ async function handleAnalyze(env,job){
     operationKey='analyze:'+AGENT_VERSION+':'+article.id;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');
     const related=(await env.DB.prepare("SELECT r.*,s.name outlet FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key).all()).results;
-    const sourceCount=new Set(related.map(r=>r.source_id)).size||1;
+    const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size||1;
     await event(env,runId,'विश्लेषक','analyze','योग्य ठ्याक्कै route र duplicate-dispatch fence पछि मात्र विश्लेषण सुरु भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
     const x=await analyzeArticle(env,article,source);
     const publishable=sourceCount>=2&&x.confidence>=60,status=publishable?'published':'review';
