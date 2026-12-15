@@ -169,7 +169,7 @@ async function handlePoem(env,job){
 async function handleSatire(env,job){
   const runId=await startRun(env,'satire','queue',job);let operationKey=null;
   try{
-    const story=job.storyId?await env.DB.prepare("SELECT * FROM stories WHERE id=?1 AND status='published'").bind(job.storyId).first():await env.DB.prepare("SELECT * FROM stories WHERE status='published' ORDER BY published_at DESC LIMIT 1").first();
+    const story=job.storyId?await env.DB.prepare("SELECT * FROM stories WHERE id=?1 AND status IN ('published','corrected')").bind(job.storyId).first():await env.DB.prepare("SELECT * FROM stories WHERE status IN ('published','corrected') ORDER BY published_at DESC LIMIT 1").first();
     if(!story){if(env.__work)throw deferred('no_eligible_published_story',3600);await finishRun(env,runId,'skipped');return}
     if(story.category==='health'||/मृत्यु|हत्या|पीडित|दुर्घटना|बाढी|भूकम्प/i.test(story.headline_ne)){await finishRun(env,runId,'skipped',{error:'dignity guardrail'});return}
     if(!(await hasQualifiedRoute(env))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
