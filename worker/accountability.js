@@ -46,7 +46,7 @@ export async function publishAccountability(env,kind){
  if(kind==='forgotten'){
   const items=(await env.DB.prepare("SELECT f.story_id,s.slug,s.headline_ne,f.opened_at,f.last_coverage_at,f.last_checked_at,f.latest_url,f.candidate_url,f.candidate_at,f.candidate_similarity,f.followup_debt FROM forgotten_topics f JOIN stories s ON s.id=f.story_id WHERE f.followup_debt>0 AND s.status IN ('published','corrected') ORDER BY f.followup_debt DESC,f.last_coverage_at LIMIT 100").all()).results;
   const check=await env.DB.prepare('SELECT MAX(checked_at) checked_at FROM accountability_checks').first();
-  return put(env,kind,{ok:true,schema:'accountability/v1',kind,generated_at,checked_at:check?.checked_at||null,items,scope:'exact archived cluster matches only; not a search of the entire news ecosystem'});
+  return put(env,kind,{ok:true,schema:'accountability/v1',kind,generated_at,checked_at:check?.checked_at||null,items,scope:'exact archived cluster matches plus unverified title-similarity hints; not a search of the entire news ecosystem'});
  }
  const rows=(await env.DB.prepare("SELECT a.day,a.state,a.reason,a.run_id,a.story_id,a.payload_json,a.published_at,s.slug,s.headline_ne,o.result,o.evidence_url,o.explanation_ne,o.resolved_at FROM accountability_daily a LEFT JOIN stories s ON s.id=a.story_id LEFT JOIN prediction_outcomes o ON a.kind='prediction' AND o.day=a.day WHERE a.kind=?1 ORDER BY a.day DESC LIMIT 90").bind(kind).all()).results;
  const counts=kind==='prediction'?(await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN o.result='correct' THEN 1 ELSE 0 END) correct,SUM(CASE WHEN o.result='incorrect' THEN 1 ELSE 0 END) incorrect,SUM(CASE WHEN o.result='void' THEN 1 ELSE 0 END) void,SUM(CASE WHEN o.day IS NULL THEN 1 ELSE 0 END) pending FROM accountability_daily a LEFT JOIN prediction_outcomes o ON o.day=a.day WHERE a.kind='prediction' AND a.state='published'").first()):null;
@@ -90,22 +90,33 @@ export async function checkForgotten(env,day){
  const checked=await env.DB.prepare('SELECT 1 ok FROM accountability_checks WHERE day=?1').bind(day).first();
  if(!checked){
   const t=now();
-  // Track explicit announcements and commitments from published archive, not speculative topics.
-  const candidates=(await env.DB.prepare("SELECT id,headline_ne,summary_ne,published_at FROM stories WHERE status IN ('published','corrected') AND is_demo=0 AND published_at>=?1 ORDER BY published_at DESC LIMIT 60").bind(t-7*86400).all()).results;
-  for(const s of candidates){
-   if(!/घोषणा|प्रतिबद्धता|समयसीमा|छानबिन|उद्घाटन|सम्झौता|आश्वासन|लक्ष्य/.test(s.headline_ne+' '+s.summary_ne))continue;
-   const r=await env.DB.prepare('SELECT r.cluster_key,MAX(r.published_at) latest FROM story_sources ss JOIN raw_articles r ON r.id=ss.article_id WHERE ss.story_id=?1 AND r.cluster_key IS NOT NULL GROUP BY r.cluster_key ORDER BY COUNT(*) DESC LIMIT 1').bind(s.id).first();
-   if(r?.cluster_key)await env.DB.prepare('INSERT OR IGNORE INTO forgotten_topics(story_id,cluster_key,opened_at,last_coverage_at) VALUES(?1,?2,?3,?4)').bind(s.id,r.cluster_key,s.published_at,Math.max(s.published_at,r.latest||0)).run();
-  }
-  const topics=(await env.DB.prepare('SELECT * FROM forgotten_topics ORDER BY last_checked_at,story_id LIMIT 100').all()).results;
-  const recentArchive=(await env.DB.prepare('SELECT title,url,published_at FROM raw_articles WHERE fetched_at>=?1 AND published_at IS NOT NULL ORDER BY fetched_at DESC LIMIT 180').bind(t-86400*7).all()).results;
-  for(const topic of topics){
-   const recent=await env.DB.prepare('SELECT published_at,url FROM raw_articles WHERE cluster_key=?1 AND published_at>?2 ORDER BY published_at DESC LIMIT 1').bind(topic.cluster_key,topic.last_coverage_at).first();
-   const last=recent?.published_at||topic.last_coverage_at;
-   const originals=(await env.DB.prepare('SELECT original_headline FROM story_sources WHERE story_id=?1 LIMIT 6').bind(topic.story_id).all()).results;
-   let hint=null;for(const article of recentArchive){if(article.published_at<=last)continue;const score=Math.max(0,...originals.map(o=>titleSimilarity(o.original_headline,article.title)));if(score>=.52&&(!hint||score>hint.score))hint={...article,score}}
-   await env.DB.prepare('UPDATE forgotten_topics SET last_coverage_at=?2,last_checked_at=?3,latest_url=COALESCE(?4,latest_url),followup_debt=?5,candidate_url=CASE WHEN candidate_at<=?2 THEN ?6 ELSE COALESCE(?6,candidate_url) END,candidate_at=CASE WHEN candidate_at<=?2 THEN ?7 ELSE COALESCE(?7,candidate_at) END,candidate_similarity=CASE WHEN candidate_at<=?2 THEN ?8 ELSE COALESCE(?8,candidate_similarity) END WHERE story_id=?1').bind(topic.story_id,last,t,recent?.url||null,followupDebt((t-last)/86400),hint?.url||null,hint?.published_at||null,hint?.score||null).run();
-  }
+  // Set-based candidate registration and exact cluster refresh: bounded DB statements.
+  await env.DB.prepare(`INSERT OR IGNORE INTO forgotten_topics(story_id,cluster_key,opened_at,last_coverage_at)
+   SELECT s.id,r.cluster_key,s.published_at,MAX(s.published_at,COALESCE(r.published_at,0))
+   FROM (SELECT id,published_at FROM stories WHERE status IN ('published','corrected') AND is_demo=0 AND published_at>=?1
+    AND (headline_ne LIKE '%घोषणा%' OR headline_ne LIKE '%प्रतिबद्धता%' OR headline_ne LIKE '%समयसीमा%' OR headline_ne LIKE '%छानबिन%' OR headline_ne LIKE '%उद्घाटन%' OR headline_ne LIKE '%सम्झौता%' OR headline_ne LIKE '%आश्वासन%' OR headline_ne LIKE '%लक्ष्य%' OR summary_ne LIKE '%प्रतिबद्धता%' OR summary_ne LIKE '%समयसीमा%')
+    ORDER BY published_at DESC LIMIT 60) s
+   JOIN raw_articles r ON r.id=(SELECT rr.id FROM story_sources ss JOIN raw_articles rr ON rr.id=ss.article_id WHERE ss.story_id=s.id AND rr.cluster_key IS NOT NULL AND rr.cluster_key<>'' ORDER BY rr.published_at DESC,rr.id LIMIT 1)`).bind(t-7*86400).run();
+  // The indexed scalar subquery seeks just the latest matching publication.
+  await env.DB.prepare(`WITH chosen AS MATERIALIZED (
+    SELECT story_id,cluster_key,last_coverage_at FROM forgotten_topics ORDER BY last_checked_at,story_id LIMIT 100
+   ), updates AS MATERIALIZED (
+    SELECT c.story_id,MAX(c.last_coverage_at,COALESCE(r.published_at,0)) coverage,r.url
+    FROM chosen c LEFT JOIN raw_articles r ON r.id=(SELECT id FROM raw_articles WHERE cluster_key=c.cluster_key AND published_at>c.last_coverage_at ORDER BY published_at DESC LIMIT 1)
+   )
+   UPDATE forgotten_topics AS f SET last_coverage_at=u.coverage,last_checked_at=?1,latest_url=COALESCE(u.url,f.latest_url),
+   followup_debt=MIN(100,MAX(0,(CAST((?1-u.coverage)/86400 AS INTEGER)-14)*3)),
+   candidate_url=CASE WHEN f.candidate_at<=u.coverage THEN NULL ELSE f.candidate_url END,
+   candidate_similarity=CASE WHEN f.candidate_at<=u.coverage THEN NULL ELSE f.candidate_similarity END,
+   candidate_at=CASE WHEN f.candidate_at<=u.coverage THEN NULL ELSE f.candidate_at END
+   FROM updates u WHERE f.story_id=u.story_id`).bind(t).run();
+  // Sample a small number of high-debt topics and fresh headlines for *unverified* hints.
+  const hints=(await env.DB.prepare(`SELECT f.story_id,f.last_coverage_at,ss.original_headline FROM
+   (SELECT story_id,last_coverage_at FROM forgotten_topics WHERE followup_debt>0 ORDER BY COALESCE(candidate_at,0),followup_debt DESC LIMIT 6) f
+   JOIN story_sources ss ON ss.story_id=f.story_id LIMIT 18`).all()).results;
+  const recentArchive=(await env.DB.prepare('SELECT title,url,published_at FROM raw_articles WHERE fetched_at>=?1 AND published_at IS NOT NULL ORDER BY fetched_at DESC LIMIT 24').bind(t-86400*7).all()).results;
+  const best=new Map();for(const row of hints){for(const article of recentArchive){if(article.published_at<=row.last_coverage_at)continue;const score=titleSimilarity(row.original_headline,article.title);if(score>=.52&&score>(best.get(row.story_id)?.score||0))best.set(row.story_id,{...article,score})}}
+  for(const [id,hint] of best)await env.DB.prepare('UPDATE forgotten_topics SET candidate_url=?2,candidate_at=?3,candidate_similarity=?4 WHERE story_id=?1 AND (candidate_at IS NULL OR candidate_at<=?3)').bind(id,hint.url,hint.published_at,hint.score).run();
   await env.DB.prepare('INSERT OR IGNORE INTO accountability_checks(day,checked_at) VALUES(?1,?2)').bind(day,t).run();
  }
  await publishAccountability(env,'forgotten');
