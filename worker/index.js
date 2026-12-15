@@ -123,7 +123,13 @@ async function handleAnalyze(env,job){
     await event(env,runId,'लेखक','write','एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।',{articleId:article.id});
     const x=await analyzeArticle(env,article,source);
     await event(env,runId,'विश्लेषक','analyze','कारण, संयन्त्र, छुटेको सन्दर्भ र नेपालका लागि अर्थ संरचित गरियो।',{confidence:x.confidence});
-    const publishable=sourceCount>=2&&x.confidence>=60,status=publishable?'published':'review';
+    const editorialIssues=[];
+    const prose=[x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.simple_ne].join('\n');
+    if(/बुलाएर|बुलाइएको|दिसम्बर|काल्पनिक उदाहरण|संविधानको अनुच्छेद|प्रतिनिधिसभा सत्र|दलहरूले[^।\n]{0,100}चाहनुभएको/u.test(prose))editorialIssues.push('language_or_hypothetical');
+    const evidenceIds=new Set(related.map(r=>r.id));
+    const supported=x.claims.filter(c=>c.status==='supported');
+    if(!supported.length||supported.some(c=>!Array.isArray(c.evidence_ids)||!c.evidence_ids.length||c.evidence_ids.some(id=>!evidenceIds.has(id))))editorialIssues.push('missing_claim_provenance');
+    const publishable=sourceCount>=2&&x.confidence>=60&&editorialIssues.length===0,status=publishable?'published':'review';
     const base=await sha256(article.id+'\n'+x.headline_ne),id='story_'+base.slice(0,20),slug=safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec(),published=publishable?ts:null;
     await env.DB.prepare(`INSERT OR IGNORE INTO stories(id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,status,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model,is_demo)
       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,0)`).bind(id,slug,x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.simple_ne,JSON.stringify(x.entities_ne),x.category,'review',x.confidence,x.framing_score,sourceCount,null,ts,AGENT_VERSION,x._route.provider,x._route.model).run();
@@ -133,7 +139,7 @@ async function handleAnalyze(env,job){
     await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE id=?1").bind(article.id).run();
     await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'स्वतन्त्र दोस्रो स्रोत नपुगेकाले सामग्री स्वतः प्रकाशित गरिएको छैन।',{sourceCount,confidence:x.confidence});
     await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
-    await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'विश्लेषण review अवस्थामा रोकियो; थप स्वतन्त्र स्रोत आवश्यक छ।',{storyId:id});
+    await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'सम्पादकीय परीक्षण पूरा नभएकाले सामग्री समीक्षाका लागि रोकियो।',{storyId:id,editorialIssues});
     await env.DB.prepare('UPDATE agent_runs SET story_id=?2,artifact_id=?2 WHERE id=?1').bind(runId,id).run();
     await completeInvocation(env,operationKey);
     const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:NEWS_PLAN,subjectId:article.id,artifactId:id,status,route:x._route,execution:x._receipt,sourceHashes:related.map(r=>r.content_hash)});
