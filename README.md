@@ -1,17 +1,19 @@
 # AalochakBot | आलोचकBot
-
 News, with a second opinion. खबर, दोस्रो दृष्टिकोणसहित।
 
-Nepali-first bilingual editorial newsroom prototype. All content, market figures, satire and agent events are fictional DEMO DATA. No live inference or news ingestion.
+A Nepali-first editorial newsroom frontend. All stories, outlet identities, market values and agent activity are fictional DEMO DATA. No live news ingestion or inference.
 
-## Roadmap
-1. Design system, homepage and mock data adapter
-2. Story detail and category/market pages
-3. Canvas Agent Arena
-4. Satire and cartoon archive
-5. Search, personalization, methodology and PWA polish
+## Development
+Node.js 22 recommended.
+```sh
+npm install
+npm run dev
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+Open http://localhost:3000. No credentials required.
 
-## Local development
-Node.js 22 recommended. Run `npm install`, `npm run dev`, then open http://localhost:3000. Run `npm run typecheck` and `npm run build` before deployment.
-
-No API keys or backend required. Mock API paths are contracts, not deployed endpoints.
+## Architecture
+Next.js App Router, strict TypeScript, CSS tokens, Tailwind, Canvas simulation and a replaceable data adapter. See docs/implementation-log.md for verification and release boundaries. Dependency installation, lockfile and full production qualification must be confirmed in a network-enabled environment.
