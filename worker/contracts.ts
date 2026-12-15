@@ -1,6 +1,8 @@
 export type Job =
   | {type:'tick';scheduledAt:number}
   | {type:'ingest';sourceId?:string}
+  | {type:'catalog_refresh'}
+  | {type:'qualify_route';platform:string;model:string;checkTools?:boolean}
   | {type:'analyze';articleId:string}
   | {type:'poem';date?:string}
   | {type:'satire';storyId?:string}

@@ -2,6 +2,7 @@
 import {parseFeed,canonicalizeUrl,titleKey} from './rss.js';
 import {providerStatus} from './providers.js';
 import {refreshAllCatalogs} from './control-plane.js';
+import {qualifyExactRoute} from './qualification.js';
 export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 
@@ -130,6 +131,8 @@ async function handleCleanup(env){
     await finishRun(env,runId,'succeeded');
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
+async function handleQualification(env,job){
+  const runId=await startRun(env,'qualify_route','manual',job);try{const result=await qualifyExactRoute(env,job);await event(env,runId,'राउटर','qualify','ठ्याक्कै provider/model मा सीमित qualification चलाइयो; fallback वा retry भएन।',{result});await finishRun(env,runId,result.status==='passed'?'succeeded':'failed',{error:result.code||null,requests:result.calls||0,provider:result.provider||null,model:result.model||null});return result}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
 async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env);await event(env,runId,'राउटर','catalog','प्रदायक model catalog metadata मात्र refresh गरियो; inference probe चलाइएन।',{result});await finishRun(env,runId,'succeeded')}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
 async function handleTick(env,job){
   const d=new Date(job.scheduledAt||Date.now()),m=d.getUTCMinutes(),h=d.getUTCHours();
@@ -139,7 +142,7 @@ async function handleTick(env,job){
   if(h===18&&m===25)await enqueue(env,{type:'satire'});
   if(h===20&&m===30)await enqueue(env,{type:'cleanup'});
 }
-async function consume(env,job){switch(job.type){case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
+async function consume(env,job){switch(job.type){case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){
   const category=url.searchParams.get('category'),limit=Math.max(1,Math.min(30,Number(url.searchParams.get('limit'))||12)),cursor=Number(url.searchParams.get('before'))||2147483647;
   const q=category?env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND category=?1 AND published_at<?2 ORDER BY published_at DESC LIMIT ?3").bind(category,cursor,limit):env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND published_at<?1 ORDER BY published_at DESC LIMIT ?2").bind(cursor,limit);

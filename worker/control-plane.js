@@ -97,8 +97,13 @@ function modelScore(row,requiresTools){
   return score;
 }
 async function readRoutes(env,requiresTools){
-  const rows=(await env.DB.prepare("SELECT platform,model_id,display_name,free_eligible,supports_tools,context_window,rpm_limit,rpd_limit,tpm_limit,tpd_limit,verification_basis,failure_count FROM provider_models WHERE enabled=1 AND free_eligible=1"+(requiresTools?" AND supports_tools=1":"")+" ORDER BY platform,model_id LIMIT 180").all()).results;
+  const rows=(await env.DB.prepare("SELECT platform,model_id,display_name,free_eligible,supports_tools,tools_qualified,context_window,rpm_limit,rpd_limit,tpm_limit,tpd_limit,verification_basis,failure_count FROM provider_models WHERE enabled=1 AND free_eligible=1"+(requiresTools?" AND supports_tools=1 AND tools_qualified=1":"")+" ORDER BY platform,model_id LIMIT 180").all()).results;
   return rows.map(r=>{const d=PROVIDERS[r.platform];return {...r,base:d?.base,secret:d?.secret,extraHeaders:d?.extraHeaders||null,providerRpm:r.platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d?.rpm,providerHourCap:d?.hourly||null,maxConcurrent:d?.maxConcurrent||1,activeMinutes:r.platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d?.activeMinutes||60)}}).filter(r=>r.base).sort((a,b)=>modelScore(b,requiresTools)-modelScore(a,requiresTools));
+}
+export async function exactRoute(env,platform,model){
+  const r=await env.DB.prepare("SELECT platform,model_id,display_name,free_eligible,supports_tools,tools_qualified,context_window,rpm_limit,rpd_limit,tpm_limit,tpd_limit,verification_basis,failure_count FROM provider_models WHERE platform=?1 AND model_id=?2 AND enabled=1 AND free_eligible=1").bind(platform,model).first();
+  if(!r)return null;const d=PROVIDERS[platform];if(!d)return null;
+  return {...r,base:d.base,secret:d.secret,extraHeaders:d.extraHeaders||null,providerRpm:platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d.rpm,providerHourCap:d.hourly||null,maxConcurrent:d.maxConcurrent||1,activeMinutes:platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d.activeMinutes||60)};
 }
 export async function routeCandidates(env,{requiresTools=false,max=12}={}){
   let rows=await readRoutes(env,requiresTools);
@@ -159,7 +164,7 @@ export async function markRouteFailureUsage(env,route,status=599,latencyMs=0){
   await env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,failures,last_status,last_latency_ms) VALUES(?1,?2,1,1,?3,?4) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,failures=failures+1,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,Math.floor(start/1000),status,latencyMs).run();
 }
 export async function catalogStatus(env){
-  const rows=(await env.DB.prepare("SELECT platform,COUNT(*) models,SUM(CASE WHEN enabled=1 AND free_eligible=1 THEN 1 ELSE 0 END) free_models,MAX(discovered_at) discovered_at,SUM(CASE WHEN verification_basis='inference_verified' THEN 1 ELSE 0 END) verified_models FROM provider_models GROUP BY platform ORDER BY platform").all()).results;
+  const rows=(await env.DB.prepare("SELECT platform,COUNT(*) models,SUM(CASE WHEN enabled=1 AND free_eligible=1 THEN 1 ELSE 0 END) free_models,MAX(discovered_at) discovered_at,SUM(CASE WHEN verification_basis='inference_verified' THEN 1 ELSE 0 END) verified_models,SUM(CASE WHEN tools_qualified=1 THEN 1 ELSE 0 END) tool_qualified_models FROM provider_models GROUP BY platform ORDER BY platform").all()).results;
   const states=(await env.DB.prepare('SELECT platform,last_refresh_at,next_refresh_at,last_error FROM provider_catalog_state ORDER BY platform').all()).results;
   return {providers:rows,catalog:states};
 }
