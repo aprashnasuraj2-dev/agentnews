@@ -1,5 +1,7 @@
 export async function onRequest(context) {
   const incoming=new URL(context.request.url);
+  if(incoming.pathname!=='/api/health'&&incoming.pathname!=='/api/agents/profiles')return new Response(JSON.stringify({ok:false,error:'not found'}),{status:404,headers:{'content-type':'application/json','cache-control':'public,max-age=60'}});
+  if(incoming.pathname==='/api/health')incoming.search='';
   const target=new URL(incoming.pathname+incoming.search,'https://agentnews.internal');
   const headers=new Headers(context.request.headers);
   headers.set('x-aalochak-public-origin','https://aalochak-ai.pages.dev');

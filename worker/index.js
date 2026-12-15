@@ -1,4 +1,6 @@
 /* eslint-disable */
+import {onRequest as publicSnapshot} from '../functions/api/public/[[path]].js';
+import {onRequestGet as publicSitemap} from '../functions/sitemap.xml.js';
 import {releaseProbe,RELEASE_PROBE_ID,RELEASE_PROBE_KINDS} from './release-probe.js';
 import {persistWork,pumpWork,executeWork,deferred} from './durable-work.js';
 import {runAccountability,checkForgotten,accountabilityResponse,publishAccountability} from './accountability.js';
@@ -249,6 +251,16 @@ async function health(env,deep){
 export default{
   async fetch(request,env,ctx){
     const url=new URL(request.url),path=url.pathname;
+    // Worker-hosted static fallback: public routes use KV only.
+    if(url.hostname.endsWith('.workers.dev')){
+      if(path.startsWith('/api/public/'))return publicSnapshot({request,env,params:{path:path.slice('/api/public/'.length).split('/')},waitUntil:p=>ctx.waitUntil(p)});
+      if(path==='/sitemap.xml')return publicSitemap({request,env,waitUntil:p=>ctx.waitUntil(p)});
+      if(path==='/robots.txt')return new Response(['User-agent: *','Allow: /','Disallow: /api/','Disallow: /ne/story/story-','Disallow: /en/story/story-','Sitemap: '+url.origin+'/sitemap.xml'].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'public,max-age=3600'}});
+      if(path==='/api/health')return j({ok:true,service:'aalochak-public',release:AGENT_VERSION});
+      if(path==='/api/agents/profiles')return j({ok:true,items:publicAgentProfiles()});
+      if(path.startsWith('/api/'))return err('not found',404);
+      return env.ASSETS?env.ASSETS.fetch(request):err('not found',404);
+    }
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors(request,env),'access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'}});
     try{
       let response;
