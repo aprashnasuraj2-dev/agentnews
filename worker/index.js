@@ -7,10 +7,11 @@ import {claimInvocation,completeInvocation,markInvocationUnknown,sealExecutionRe
 import {qualifyExactRoute} from './qualification.js';
 export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
-import {translateToNepali,researchStatus,searchDiscovery} from './research-tools.js';
+import {researchStatus,searchDiscovery} from './research-tools.js';
+import {agentIdForName,publicAgentProfiles} from './agent-styles.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/1.5.0';
+const AGENT_VERSION='aalochak-newsroom/1.6.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -49,8 +50,8 @@ async function lock(env,key,ttl=300){
 }
 async function unlock(env,key){await env.DB.prepare('DELETE FROM publication_locks WHERE key=?1').bind(key).run()}
 async function event(env,runId,agent,stage,message,metadata={}){
-  const row=await env.DB.prepare('SELECT COALESCE(MAX(seq),0)+1 seq FROM agent_events WHERE run_id=?1').bind(runId).first();
-  await env.DB.prepare('INSERT INTO agent_events(run_id,seq,agent,stage,message_ne,created_at,metadata_json) VALUES(?1,?2,?3,?4,?5,?6,?7)').bind(runId,row?.seq||1,agent,stage,message,nowSec(),JSON.stringify(metadata)).run();
+  const row=await env.DB.prepare('SELECT COALESCE(MAX(seq),0)+1 seq FROM agent_events WHERE run_id=?1').bind(runId).first(),agentId=agentIdForName(agent);
+  await env.DB.prepare('INSERT INTO agent_events(run_id,seq,agent,agent_id,stage,message_ne,created_at,metadata_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)').bind(runId,row?.seq||1,agent,agentId,stage,message,nowSec(),JSON.stringify(metadata)).run();
 }
 async function startRun(env,type,source,meta={}){const id=uid('run');await env.DB.prepare("INSERT INTO agent_runs(id,job_type,state,source,started_at,metadata_json) VALUES(?1,?2,'running',?3,?4,?5)").bind(id,type,source,nowSec(),JSON.stringify(meta)).run();return id}
 async function finishRun(env,id,state,extra={}){await env.DB.prepare("UPDATE agent_runs SET state=?2,finished_at=?3,error=?4,provider=COALESCE(?5,provider),model=COALESCE(?6,model),request_count=request_count+?7 WHERE id=?1").bind(id,state,nowSec(),extra.error||null,extra.provider||null,extra.model||null,extra.requests||0).run()}
@@ -106,21 +107,24 @@ async function handleAnalyze(env,job){
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
     operationKey='analyze:'+AGENT_VERSION+':'+article.id;if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'duplicate or previously uncertain invocation'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');
-    const related=(await env.DB.prepare("SELECT r.*,s.name outlet FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key).all()).results;
+    const related=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key).all()).results;
     const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size||1;
-    await event(env,runId,'विश्लेषक','analyze','योग्य ठ्याक्कै route र duplicate-dispatch fence पछि मात्र विश्लेषण सुरु भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
+    await event(env,runId,'सङ्कलक','context','स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
+    await event(env,runId,'लेखक','write','एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।',{articleId:article.id});
     const x=await analyzeArticle(env,article,source);
+    await event(env,runId,'विश्लेषक','analyze','कारण, संयन्त्र, छुटेको सन्दर्भ र नेपालका लागि अर्थ संरचित गरियो।',{confidence:x.confidence});
     const publishable=sourceCount>=2&&x.confidence>=60,status=publishable?'published':'review';
     const base=await sha256(article.id+'\n'+x.headline_ne),id='story_'+base.slice(0,20),slug=safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec(),published=publishable?ts:null;
-    await env.DB.prepare(`INSERT OR IGNORE INTO stories(id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,status,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model,is_demo)
-      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,0)`).bind(id,slug,x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.category,status,x.confidence,x.framing_score,sourceCount,published,ts,AGENT_VERSION,x._route.provider,x._route.model).run();
-    for(const r of related){const translated=await translateToNepali(env,r.title,{source:'en'}),display=translated||x.headline_ne;await env.DB.prepare(`INSERT OR IGNORE INTO story_sources(story_id,article_id,outlet_name,original_headline,headline_ne,url,published_at,content_hash) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`).bind(id,r.id,r.outlet,r.title,display,r.url,r.published_at,r.content_hash).run()}
+    await env.DB.prepare(`INSERT OR IGNORE INTO stories(id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,status,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model,is_demo)
+      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,0)`).bind(id,slug,x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.simple_ne,JSON.stringify(x.entities_ne),x.category,status,x.confidence,x.framing_score,sourceCount,published,ts,AGENT_VERSION,x._route.provider,x._route.model).run();
+    const headlineMap=new Map((x.source_headlines_ne||[]).map(v=>[v.article_id,v.headline_ne]));for(const r of related){const display=r.source_language==='ne'?r.title:(headlineMap.get(r.id)||x.headline_ne);await env.DB.prepare(`INSERT OR IGNORE INTO story_sources(story_id,article_id,outlet_name,original_headline,headline_ne,url,published_at,content_hash) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`).bind(id,r.id,r.outlet,r.title,display,r.url,r.published_at,r.content_hash).run()}
     for(const claim of x.claims){const cid=uid('claim');await env.DB.prepare(`INSERT INTO claims(id,story_id,text_ne,status,explanation_ne,evidence_json,confidence) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(cid,id,claim.text_ne,claim.status,claim.explanation_ne,JSON.stringify(related.slice(0,4).map(r=>({article_id:r.id,url:r.url}))),claim.confidence).run()}
     await env.DB.prepare('INSERT OR IGNORE INTO story_versions(story_id,version,payload_json,reason,created_at,provider,model) VALUES(?1,1,?2,?3,?4,?5,?6)').bind(id,JSON.stringify({...x,_route:undefined,_receipt:undefined}),publishable?'initial agent publication':'initial agent review draft',ts,x._route.provider,x._route.model).run();
     await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE id=?1").bind(article.id).run();
     await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'स्वतन्त्र दोस्रो स्रोत नपुगेकाले सामग्री स्वतः प्रकाशित गरिएको छैन।',{sourceCount,confidence:x.confidence});
     await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
     await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'विश्लेषण review अवस्थामा रोकियो; थप स्वतन्त्र स्रोत आवश्यक छ।',{storyId:id});
+    await env.DB.prepare('UPDATE agent_runs SET story_id=?2,artifact_id=?2 WHERE id=?1').bind(runId,id).run();
     await completeInvocation(env,operationKey);
     const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:NEWS_PLAN,subjectId:article.id,artifactId:id,status,route:x._route,execution:x._receipt,sourceHashes:related.map(r=>r.content_hash)});
     await event(env,runId,'सम्पादक','receipt','प्रकाशन निर्णयको सामग्री-रहित execution receipt सील गरियो।',{receiptPin:receipt.receiptPin});
@@ -194,9 +198,11 @@ async function handleResearchProbe(env,job){
   const runId=await startRun(env,'research_probe','manual',{});try{const search=await searchDiscovery(env,job.query||'नेपाल समसामयिक समाचार',{maxResults:3}),translation=await translateToNepali(env,job.translate||'Nepal public policy update',{source:'en'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क search/translation enrichment को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,translated:Boolean(translation),searchCached:Boolean(search.cached)});await finishRun(env,runId,'succeeded');return {search,translation}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
 async function consume(env,job){switch(job.type){case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){
-  const category=url.searchParams.get('category'),limit=Math.max(1,Math.min(30,Number(url.searchParams.get('limit'))||12)),cursor=Number(url.searchParams.get('before'))||2147483647;
-  const q=category?env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND category=?1 AND published_at<?2 ORDER BY published_at DESC LIMIT ?3").bind(category,cursor,limit):env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND published_at<?1 ORDER BY published_at DESC LIMIT ?2").bind(cursor,limit);
-  const rows=(await q.all()).results;return j({ok:true,content_language:'ne',items:rows,next:rows.at(-1)?.published_at||null},200,{'cache-control':'public,max-age=60,s-maxage=300'});
+  const category=url.searchParams.get('category'),search=String(url.searchParams.get('search')||'').trim().slice(0,80),page=Math.max(1,Number(url.searchParams.get('page'))||1),pageSize=Math.max(1,Math.min(24,Number(url.searchParams.get('pageSize')||url.searchParams.get('limit'))||12)),offset=(page-1)*pageSize,maxFraming=Number(url.searchParams.get('maxFraming'))||100,days=Math.max(0,Math.min(365,Number(url.searchParams.get('days'))||0)),cutoff=days?nowSec()-days*86400:0,sort=url.searchParams.get('sort')==='coverage'?'source_count DESC,published_at DESC':'published_at DESC';
+  const clauses=["status='published'","published_at IS NOT NULL","framing_score<=?1","published_at>=?2"],args=[maxFraming,cutoff];if(category){clauses.push('category=?'+(args.length+1));args.push(category)}if(search){clauses.push("(headline_ne LIKE ?"+(args.length+1)+" OR summary_ne LIKE ?"+(args.length+2)+")");args.push('%'+search+'%','%'+search+'%')}
+  const where=clauses.join(' AND '),count=await env.DB.prepare('SELECT COUNT(*) total FROM stories WHERE '+where).bind(...args).first(),total=Number(count?.total)||0;
+  const rows=(await env.DB.prepare('SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE '+where+' ORDER BY '+sort+' LIMIT ?'+(args.length+1)+' OFFSET ?'+(args.length+2)).bind(...args,pageSize,offset).all()).results;
+  return j({ok:true,content_language:'ne',items:rows,total,page,pageSize,pages:Math.max(1,Math.ceil(total/pageSize))},200,{'cache-control':'public,max-age=60,s-maxage=300'});
 }
 async function detail(env,id){
   const story=await env.DB.prepare("SELECT * FROM stories WHERE (id=?1 OR slug=?1) AND status IN ('published','corrected')").bind(id).first();if(!story)return err('story not found',404);
@@ -230,7 +236,8 @@ export default{
       else if(path==='/api/poem/archive')response=await cachedGet(request,ctx,900,()=>poemArchive(env,url));
       else if(path.startsWith('/api/poem/')){const id=decodeURIComponent(path.slice(10));const p=await env.DB.prepare("SELECT * FROM poems WHERE id=?1 AND status='published'").bind(id).first();response=p?j({ok:true,content_language:'ne',poem:{...p,content_language:'ne',lines:JSON.parse(p.lines_json),inspired_story_ids:JSON.parse(p.inspired_story_ids_json)}}):err('poem not found',404)}
       else if(path==='/api/fun')response=await cachedGet(request,ctx,300,async()=>j({ok:true,content_language:'ne',items:(await env.DB.prepare("SELECT * FROM creative_items WHERE status='published' ORDER BY published_at DESC LIMIT 20").all()).results}));
-      else if(path==='/api/agents/events')response=await cachedGet(request,ctx,5,async()=>{const rows=(await env.DB.prepare("SELECT e.id,e.seq,e.agent,e.stage,e.message_ne,e.created_at,r.job_type,r.state FROM agent_events e JOIN agent_runs r ON r.id=e.run_id ORDER BY e.id DESC LIMIT 100").all()).results;return j({ok:true,content_language:'ne',items:rows.reverse()},200,{'cache-control':'public,max-age=5,s-maxage=10'})})
+      else if(path==='/api/agents/profiles')response=j({ok:true,content_language:'ne',items:publicAgentProfiles()},200,{'cache-control':'public,max-age=3600,s-maxage=86400'});
+      else if(path==='/api/agents/events')response=await cachedGet(request,ctx,5,async()=>{const storyId=url.searchParams.get('story');const q=storyId?env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id WHERE r.story_id=?1 ORDER BY e.id DESC LIMIT 100").bind(storyId):env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id ORDER BY e.id DESC LIMIT 100");const rows=(await q.all()).results;return j({ok:true,content_language:'ne',items:rows.reverse()},200,{'cache-control':'public,max-age=5,s-maxage=10'})})
       else response=err('not found',404);
       const h=new Headers(response.headers);for(const [k,v] of Object.entries(cors(request,env)))h.set(k,v);return new Response(response.body,{status:response.status,headers:h});
     }catch(e){console.error('request_error',String(e?.stack||e));return err('internal error',500)}

@@ -60,6 +60,14 @@
     "AGENT_TOOLS_ENABLED": "false",
     "RESEARCH_ENRICHMENT_ENABLED": "true",
     "SEARCH_HOURLY_CAP": "60",
-    "TRANSLATION_DAILY_CHAR_CAP": "4000"
+    "TRANSLATION_DAILY_CHAR_CAP": "4000",
+    "SEARCH_ENGINE_ORDER": "keenable,langsearch,tavily,searxng,ddgs",
+    "SEARCH_MAX_ATTEMPTS": "2",
+    "SEARCH_KEENABLE_HOURLY_CAP": "60",
+    "LANGSEARCH_DAILY_CAP": "25",
+    "TAVILY_DAILY_CAP": "20",
+    "SEARXNG_HOURLY_CAP": "30",
+    "DDGS_ENABLED": "false",
+    "DDGS_HOURLY_CAP": "10"
   }
 }

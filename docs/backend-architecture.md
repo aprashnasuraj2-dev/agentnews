@@ -75,3 +75,12 @@ AalochakBot now ports the useful SUTRA/Obscura separation between **discovery** 
 Non-Nepali discovery/source display text may use a cached MyMemory English→Nepali helper before publication. Anonymous translation is internally capped at 4,000 source characters/day (below the provider's public ceiling) and cached for 30 days. Translation failure never triggers a paid API or an extra LLM call; public source headlines fall back to the already-generated Nepali editorial headline. LibreTranslate was not selected for this path because its standard published language set does not currently include Nepali.
 
 The analysis path is deliberately **one model call maximum**: search/translation/local retrieval happen host-side first, then a single bounded Nepali JSON generation is requested. Model tool-calling stays disabled in production even though qualified routes retain tool capability for future controlled workflows.
+
+
+## Agent editorial styles
+The newsroom has explicit style contracts for सङ्कलक, लेखक, विश्लेषक, तथ्य, आलोचक, व्यङ्ग्यकार, चित्रकार, कवि and सम्पादक. News analysis composes Writer + Analyst + Fact + Aalochak + Editor constraints into **one** model call; the other logical stages remain deterministic admission/review steps and are not misrepresented as additional model calls. Kavi and satire remain distinct creative model jobs because they produce different artifacts. Agent profiles are exposed read-only at `/api/agents/profiles` and live execution events can be filtered by story.
+
+## Search router
+Search discovery is multi-engine and fail-closed. Default order is Keenable → LangSearch → Tavily → optional SearXNG → optional DDGS, with at most two providers attempted for one query. Keenable is keyless and hourly-capped. LangSearch and Tavily use Worker secrets and conservative daily caps. SearXNG requires an explicitly configured HTTPS instance because many public instances disable JSON. The DDGS-compatible HTML adapter exists but stays disabled by default because DuckDuckGo's HTML interface is bot-sensitive and not a stable API. No search result alone is admitted as verified evidence.
+
+English-source material is translated only when useful; Nepali-native source text bypasses translation. The single editorial model call also returns Nepali display headlines for English sources, so a failed translation helper never requires a second LLM call. Raw provenance retains the original source headline internally.

@@ -15,19 +15,20 @@ export function compileTaskPlan(tasks){
   return Object.freeze({schema:'aalochak-task-plan/v1',tasks:Object.freeze(order),modelTasks:order.filter(x=>x.execution==='model').length});
 }
 export const NEWS_PLAN=compileTaskPlan([
-  {id:'source_context',agent:'collector',execution:'deterministic',dependsOn:[]},
-  {id:'editorial_analysis',agent:'analyst',execution:'model',dependsOn:['source_context']},
-  {id:'evidence_admission',agent:'fact',execution:'deterministic',dependsOn:['editorial_analysis']},
-  {id:'critical_review',agent:'critic',execution:'deterministic',dependsOn:['evidence_admission']},
-  {id:'publication_gate',agent:'editor',execution:'deterministic',dependsOn:['critical_review']}
+  {id:'source_context',agent:'sankalak',execution:'deterministic',dependsOn:[]},
+  {id:'editorial_synthesis',agent:'lekhak',execution:'model',dependsOn:['source_context']},
+  {id:'analysis_admission',agent:'vishleshak',execution:'deterministic',dependsOn:['editorial_synthesis']},
+  {id:'evidence_admission',agent:'tathya',execution:'deterministic',dependsOn:['analysis_admission']},
+  {id:'critical_review',agent:'aalochak',execution:'deterministic',dependsOn:['evidence_admission']},
+  {id:'publication_gate',agent:'sampadak',execution:'deterministic',dependsOn:['critical_review']}
 ]);
 export const POEM_PLAN=compileTaskPlan([
   {id:'theme_context',agent:'collector',execution:'deterministic',dependsOn:[]},
-  {id:'poem_generation',agent:'poet',execution:'model',dependsOn:['theme_context']},
+  {id:'poem_generation',agent:'kavi',execution:'model',dependsOn:['theme_context']},
   {id:'poem_validation',agent:'editor',execution:'deterministic',dependsOn:['poem_generation']}
 ]);
 export const SATIRE_PLAN=compileTaskPlan([
   {id:'story_context',agent:'collector',execution:'deterministic',dependsOn:[]},
-  {id:'satire_generation',agent:'satirist',execution:'model',dependsOn:['story_context']},
+  {id:'satire_generation',agent:'byangyakar',execution:'model',dependsOn:['story_context']},
   {id:'dignity_gate',agent:'editor',execution:'deterministic',dependsOn:['satire_generation']}
 ]);

@@ -15,6 +15,9 @@ export interface EditorialStory {
   analysis_ne:string;
   missing_ne:string;
   impact_ne:string;
+  simple_ne:string;
+  entities_ne:string[];
+  source_headlines_ne:Array<{article_id:string;headline_ne:string}>;
   category:'national'|'international'|'politics'|'tech'|'market'|'economy'|'employment'|'society'|'education'|'health'|'environment'|'tourism'|'sports'|'entertainment'|'opinion';
   confidence:number;
   framing_score:number;

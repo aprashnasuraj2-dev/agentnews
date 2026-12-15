@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS stories (
   analysis_ne TEXT NOT NULL,
   missing_ne TEXT NOT NULL,
   impact_ne TEXT NOT NULL,
+  simple_ne TEXT,
+  entities_json TEXT NOT NULL DEFAULT '[]',
   category TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','review','published','corrected','rejected')),
   confidence INTEGER NOT NULL CHECK(confidence BETWEEN 0 AND 100),
@@ -147,6 +149,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   provider TEXT,
   model TEXT,
   request_count INTEGER NOT NULL DEFAULT 0,
+  story_id TEXT,
+  artifact_id TEXT,
   metadata_json TEXT NOT NULL DEFAULT '{}'
 );
 
@@ -155,6 +159,7 @@ CREATE TABLE IF NOT EXISTS agent_events (
   run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
   seq INTEGER NOT NULL,
   agent TEXT NOT NULL,
+  agent_id TEXT,
   stage TEXT NOT NULL,
   message_ne TEXT NOT NULL,
   created_at INTEGER NOT NULL,
@@ -188,6 +193,7 @@ CREATE INDEX IF NOT EXISTS idx_claims_story ON claims(story_id);
 CREATE INDEX IF NOT EXISTS idx_poems_date ON poems(published_date DESC);
 CREATE INDEX IF NOT EXISTS idx_events_run_seq ON agent_events(run_id,seq);
 CREATE INDEX IF NOT EXISTS idx_runs_started ON agent_runs(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_story ON agent_runs(story_id,started_at DESC);
 
 INSERT OR IGNORE INTO sources
 (id,name,kind,feed_url,homepage_url,language,enabled,trust_level,fetch_interval_min)
