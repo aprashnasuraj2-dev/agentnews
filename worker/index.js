@@ -1,4 +1,5 @@
 /* eslint-disable */
+import {runAccountability,checkForgotten,accountabilityResponse,publishAccountability} from './accountability.js';
 import {correctStory} from './corrections.js';
 import {parseFeed,canonicalizeUrl,titleKey,bestTitleCluster} from './rss.js';
 import {providerStatus} from './providers.js';
@@ -197,11 +198,11 @@ async function handleTick(env,job){
   if(m%10===0)await enqueue(env,{type:'ingest'});
   if(m===5&&h%6===0)await enqueue(env,{type:'catalog_refresh'});
   if(h===18&&m===15)await enqueue(env,{type:'poem',date:nptDate(job.scheduledAt||Date.now())});
-  if(h===18&&m===25)await enqueue(env,{type:'satire'});
+  if(h===18&&m===25){await enqueue(env,{type:'satire'});const day=nptDate(job.scheduledAt||Date.now());await enqueue(env,{type:'accountability',kind:'prediction',day});await enqueue(env,{type:'accountability',kind:'debate',day},30);await enqueue(env,{type:'forgotten_check',day},60);}
   if(h===20&&m===30)await enqueue(env,{type:'cleanup'});
 }
 async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
-async function consume(env,job){switch(job.type){case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':return rebuildPublicSnapshots(env,{full:Boolean(job.full)});case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
+async function consume(env,job){switch(job.type){case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return checkForgotten(env,job.day);case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['forgotten','prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){
   const category=url.searchParams.get('category'),search=String(url.searchParams.get('search')||'').trim().slice(0,80),page=Math.max(1,Number(url.searchParams.get('page'))||1),pageSize=Math.max(1,Math.min(24,Number(url.searchParams.get('pageSize')||url.searchParams.get('limit'))||12)),offset=(page-1)*pageSize,maxFraming=Number(url.searchParams.get('maxFraming'))||100,days=Math.max(0,Math.min(365,Number(url.searchParams.get('days'))||0)),cutoff=days?nowSec()-days*86400:0,sort=url.searchParams.get('sort')==='coverage'?'source_count DESC,published_at DESC':'published_at DESC';
   const clauses=["status='published'","published_at IS NOT NULL","framing_score<=?1","published_at>=?2"],args=[maxFraming,cutoff];if(category){clauses.push('category=?'+(args.length+1));args.push(category)}if(search){clauses.push("(headline_ne LIKE ?"+(args.length+1)+" OR summary_ne LIKE ?"+(args.length+2)+")");args.push('%'+search+'%','%'+search+'%')}
@@ -235,6 +236,7 @@ export default{
     try{
       let response;
       if(path==='/api/health')response=await health(env,url.searchParams.get('deep')==='1');
+      else if(path.startsWith('/api/public/accountability/')){if(request.method!=='GET')response=err('method not allowed',405);else{const kind=path.slice('/api/public/accountability/'.length);const canonical=new Request(url.origin+'/api/public/accountability/'+kind);response=await cachedGet(canonical,ctx,300,()=>accountabilityResponse(env,kind));}}
       else if(path==='/api/stories')response=await cachedGet(request,ctx,120,()=>storyList(env,url));
       else if(path.startsWith('/api/stories/'))response=await cachedGet(request,ctx,600,()=>detail(env,decodeURIComponent(path.slice(13))));
       else if(path==='/api/poem/today')response=await cachedGet(request,ctx,900,()=>todayPoem(env));
