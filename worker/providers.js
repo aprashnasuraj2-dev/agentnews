@@ -5,7 +5,7 @@ const PROVIDERS={
   kilo:{base:'https://ai-gateway.kilo.ai/api/v1',secret:null,limit:3,preferred:[]}
 };
 let modelCache=new Map();
-function minuteOfHour(){return new Date().getUTCMinutes()}
+function minuteOfHour(){return new Date(Date.now()+20_700_000).getUTCMinutes()}
 function freeModel(model){const id=String(model.id||'');const p=model.pricing||{};return id.endsWith(':free')||(String(p.prompt)==='0'&&String(p.completion)==='0')}
 async function discover(provider,env){
   const cfg=PROVIDERS[provider],now=Date.now(),hit=modelCache.get(provider);
@@ -26,7 +26,7 @@ function pickModel(provider,ids){
 async function acquire(env,provider){
   if(!env.RATE_GOVERNOR)return true;
   const id=env.RATE_GOVERNOR.idFromName('global'),stub=env.RATE_GOVERNOR.get(id);
-  const res=await stub.fetch('https://rate.local/acquire',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider,limit:PROVIDERS[provider].limit,windowMs:60_000})});
+  const limit=provider==='nvidia'?Math.max(1,Math.min(40,Number(env.NVIDIA_RPM_CAP)||40)):PROVIDERS[provider].limit;\n  const res=await stub.fetch('https://rate.local/acquire',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({provider,limit,windowMs:60_000})});
   return res.ok;
 }
 function order(){
@@ -55,7 +55,7 @@ async function record(env,p,status,latency,usage,failed){
 }
 export async function infer(env,{messages,temperature=.25,maxTokens=1600,purpose='editorial'}){
   const errors=[];
-  for(const provider of order()){
+  for(const provider of order(env)){
     const cfg=PROVIDERS[provider];
     if(cfg.secret&&!env[cfg.secret]){errors.push(provider+': secret unavailable');continue}
     if(!(await acquire(env,provider))){errors.push(provider+': rate window full');continue}
