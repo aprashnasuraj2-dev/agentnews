@@ -9,9 +9,11 @@ const CATALOG_DEFAULT_TTL_MS=6*HOUR;
 const MODEL_ID=/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/;
 
 export const PROVIDERS=Object.freeze({
-  nvidia:Object.freeze({base:'https://integrate.api.nvidia.com/v1',secret:'nvidia',rpm:40,maxConcurrent:2,activeMinutes:40,freePolicy:'configured-free-tier'}),
-  groq:Object.freeze({base:'https://api.groq.com/openai/v1',secret:'groq',rpm:null,maxConcurrent:1,activeMinutes:60,freePolicy:'configured-free-tier'}),
-  kilo:Object.freeze({base:'https://ai-gateway.kilo.ai/api/v1',secret:null,rpm:null,maxConcurrent:1,activeMinutes:60,freePolicy:'catalog-zero-price'})
+  nvidia:Object.freeze({base:'https://integrate.api.nvidia.com/v1',secret:'nvidia',rpm:40,hourly:null,maxConcurrent:2,activeMinutes:40,freePolicy:'configured-free-tier'}),
+  groq:Object.freeze({base:'https://api.groq.com/openai/v1',secret:'groq',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'configured-free-tier'}),
+  kilo:Object.freeze({base:'https://api.kilo.ai/api/gateway/v1',catalogUrl:'https://api.kilo.ai/api/gateway/models',secret:null,rpm:null,hourly:200,maxConcurrent:1,activeMinutes:60,freePolicy:'catalog-zero-price'}),
+  cerebras:Object.freeze({base:'https://api.cerebras.ai/v1',secret:'cerebras',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'configured-free-tier'}),
+  openrouter:Object.freeze({base:'https://openrouter.ai/api/v1',secret:'openrouter',rpm:null,hourly:null,maxConcurrent:1,activeMinutes:60,freePolicy:'catalog-zero-price',extraHeaders:{'HTTP-Referer':'https://aalochak-ai.pages.dev','X-Title':'AalochakBot'}})
 });
 
 function nowMs(){return Date.now()}
@@ -22,9 +24,8 @@ function asArray(v){return Array.isArray(v)?v:[]}
 function asText(v,max=500){return typeof v==='string'?v.slice(0,max):''}
 function priceZero(v){return v===0||v==='0'||v==='0.0'||v==='0.00'}
 function freeRecord(platform,row){
-  if(platform!=='kilo')return true;
-  const id=String(row?.id||'');
-  const p=row?.pricing||row?.price||{};
+  const def=PROVIDERS[platform],id=String(row?.id||''),p=row?.pricing||row?.price||{};
+  if(def?.freePolicy!=='catalog-zero-price')return true;
   return id.endsWith(':free')||(priceZero(p.prompt)&&priceZero(p.completion));
 }
 function chatLike(id){
@@ -41,7 +42,7 @@ function contextWindow(row){
 }
 function catalogRows(body){return asArray(body?.data).length?body.data:asArray(body?.models)}
 function providerHeaders(env,def){
-  const h={accept:'application/json'};
+  const h={accept:'application/json',...(def.extraHeaders||{})};
   const key=def.secret?env[def.secret]:null;
   if(def.secret&&typeof key==='string'&&key.length>=8)h.Authorization='Bearer '+key;
   return h;
@@ -61,7 +62,7 @@ export async function refreshProviderCatalog(env,platform,{force=false}={}){
   const state=await catalogState(env,platform);
   if(!force&&state?.next_refresh_at&&Number(state.next_refresh_at)>nowMs())return {platform,skipped:'fresh'};
   let res;
-  try{res=await fetch(def.base+'/models',{headers:providerHeaders(env,def),signal:AbortSignal.timeout(8000)});}
+  try{res=await fetch(def.catalogUrl||def.base+'/models',{headers:providerHeaders(env,def),signal:AbortSignal.timeout(8000)});}
   catch(e){await setCatalogState(env,platform,false,'catalog transport: '+asText(e?.message||e));return {platform,error:'transport'};}
   if(!res.ok){await setCatalogState(env,platform,false,'catalog http '+res.status);return {platform,error:'http '+res.status};}
   let body;try{body=await res.json()}catch{await setCatalogState(env,platform,false,'catalog json');return {platform,error:'json'};}
@@ -97,7 +98,7 @@ function modelScore(row,requiresTools){
 }
 async function readRoutes(env,requiresTools){
   const rows=(await env.DB.prepare("SELECT platform,model_id,display_name,free_eligible,supports_tools,context_window,rpm_limit,rpd_limit,tpm_limit,tpd_limit,verification_basis,failure_count FROM provider_models WHERE enabled=1 AND free_eligible=1"+(requiresTools?" AND supports_tools=1":"")+" ORDER BY platform,model_id LIMIT 180").all()).results;
-  return rows.map(r=>({...r,base:PROVIDERS[r.platform]?.base,secret:PROVIDERS[r.platform]?.secret,providerRpm:PROVIDERS[r.platform]?.rpm,maxConcurrent:PROVIDERS[r.platform]?.maxConcurrent||1,activeMinutes:PROVIDERS[r.platform]?.activeMinutes||60})).filter(r=>r.base).sort((a,b)=>modelScore(b,requiresTools)-modelScore(a,requiresTools));
+  return rows.map(r=>{const d=PROVIDERS[r.platform];return {...r,base:d?.base,secret:d?.secret,extraHeaders:d?.extraHeaders||null,providerRpm:r.platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d?.rpm,providerHourCap:d?.hourly||null,maxConcurrent:d?.maxConcurrent||1,activeMinutes:r.platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d?.activeMinutes||60)}}).filter(r=>r.base).sort((a,b)=>modelScore(b,requiresTools)-modelScore(a,requiresTools));
 }
 export async function routeCandidates(env,{requiresTools=false,max=12}={}){
   let rows=await readRoutes(env,requiresTools);
@@ -112,7 +113,7 @@ async function governorCall(env,path,body){
   return {ok:res.ok,status:res.status,...data};
 }
 export async function admitRoute(env,route,{estimatedTokens}={}){
-  return governorCall(env,'/admit',{provider:route.platform,model:route.model_id,providerRpm:route.providerRpm,rpm:route.rpm_limit,tpm:route.tpm_limit,rpd:route.rpd_limit,tpd:route.tpd_limit,maxConcurrent:route.maxConcurrent,activeMinutes:route.activeMinutes,estimatedTokens:Math.max(1,Math.min(32768,Number(estimatedTokens)||1))});
+  return governorCall(env,'/admit',{provider:route.platform,model:route.model_id,providerRpm:route.providerRpm,providerHourCap:route.providerHourCap,rpm:route.rpm_limit,tpm:route.tpm_limit,rpd:route.rpd_limit,tpd:route.tpd_limit,maxConcurrent:route.maxConcurrent,activeMinutes:route.activeMinutes,estimatedTokens:Math.max(1,Math.min(32768,Number(estimatedTokens)||1))});
 }
 export async function settleRoute(env,lease,{promptTokens=0,completionTokens=0}={}){
   return governorCall(env,'/settle',{lease,promptTokens:Math.max(0,Number(promptTokens)||0),completionTokens:Math.max(0,Number(completionTokens)||0)});
@@ -173,12 +174,12 @@ export class RateGovernor{
       p.requests=asArray(p.requests).filter(t=>now-Number(t)<MINUTE);
       p.tokens=asArray(p.tokens).filter(x=>now-Number(x.t)<MINUTE);
       p.failures=asArray(p.failures).filter(t=>now-Number(t)<DAY);
-      if(p.day!==utcDay(now)){p.day=utcDay(now);p.dayRequests=0;p.dayTokens=0}
+      if(p.day!==utcDay(now)){p.day=utcDay(now);p.dayRequests=0;p.dayTokens=0}const hk=Math.floor(now/HOUR);if(p.hour!==hk){p.hour=hk;p.hourRequests=0}
       for(const m of Object.values(p.models||{})){m.requests=asArray(m.requests).filter(t=>now-Number(t)<MINUTE);m.tokens=asArray(m.tokens).filter(x=>now-Number(x.t)<MINUTE);if(m.day!==utcDay(now)){m.day=utcDay(now);m.dayRequests=0;m.dayTokens=0}}
     }
   }
   provider(state,name){
-    if(!state.providers[name])state.providers[name]={requests:[],tokens:[],failures:[],active:0,day:utcDay(),dayRequests:0,dayTokens:0,cooldown:null,models:{}};
+    if(!state.providers[name])state.providers[name]={requests:[],tokens:[],failures:[],active:0,day:utcDay(),dayRequests:0,dayTokens:0,hour:Math.floor(nowMs()/HOUR),hourRequests:0,cooldown:null,models:{}};
     return state.providers[name];
   }
   model(p,name){
@@ -198,8 +199,8 @@ export class RateGovernor{
       if(m.cooldown&&m.cooldown.until>now)return Response.json({allowed:false,reason:'model-cooldown',retryAfterMs:m.cooldown.until-now},{status:429});
       const active=Object.values(state.leases).filter(l=>l.provider===provider).length,maxConcurrent=Math.max(1,Math.min(8,Number(body.maxConcurrent)||1));
       if(active>=maxConcurrent)return Response.json({allowed:false,reason:'concurrency'},{status:429});
-      const providerRpm=finiteInt(body.providerRpm,1,10000),rpm=finiteInt(body.rpm,1,10000),rpd=finiteInt(body.rpd,1,10_000_000),tpm=finiteInt(body.tpm,1,100_000_000),tpd=finiteInt(body.tpd,1,1_000_000_000),est=Math.max(1,Math.min(32768,Number(body.estimatedTokens)||1));
-      if(providerRpm&&p.requests.length+active>=providerRpm)return Response.json({allowed:false,reason:'provider-rpm'},{status:429});
+      const providerRpm=finiteInt(body.providerRpm,1,10000),providerHourCap=finiteInt(body.providerHourCap,1,100000),rpm=finiteInt(body.rpm,1,10000),rpd=finiteInt(body.rpd,1,10_000_000),tpm=finiteInt(body.tpm,1,100_000_000),tpd=finiteInt(body.tpd,1,1_000_000_000),est=Math.max(1,Math.min(32768,Number(body.estimatedTokens)||1));
+      if(providerRpm&&p.requests.length+active>=providerRpm)return Response.json({allowed:false,reason:'provider-rpm'},{status:429});if(providerHourCap&&p.hourRequests+active>=providerHourCap)return Response.json({allowed:false,reason:'provider-hour'},{status:429});
       const modelActive=Object.values(state.leases).filter(l=>l.provider===provider&&l.model===model).length;
       if(rpm&&m.requests.length+modelActive>=rpm)return Response.json({allowed:false,reason:'model-rpm'},{status:429});
       const minuteTokens=m.tokens.reduce((s,x)=>s+Number(x.n||0),0)+Object.values(state.leases).filter(l=>l.provider===provider&&l.model===model).reduce((s,l)=>s+Number(l.estimatedTokens||0),0);
@@ -214,12 +215,12 @@ export class RateGovernor{
     const p=this.provider(state,l.provider),m=this.model(p,l.model);delete state.leases[lease];
     if(url.pathname==='/settle'){
       const tokens=Math.max(0,Number(body.promptTokens)||0)+Math.max(0,Number(body.completionTokens)||0);
-      p.requests.push(now);m.requests.push(now);p.tokens.push({t:now,n:tokens});m.tokens.push({t:now,n:tokens});p.dayRequests++;m.dayRequests++;p.dayTokens+=tokens;m.dayTokens+=tokens;
+      p.requests.push(now);m.requests.push(now);p.tokens.push({t:now,n:tokens});m.tokens.push({t:now,n:tokens});p.dayRequests++;m.dayRequests++;p.hourRequests++;p.dayTokens+=tokens;m.dayTokens+=tokens;
       if(p.cooldown?.source==='heuristic')p.cooldown=null;if(m.cooldown?.source==='heuristic')m.cooldown=null;m.hits=[];
       await this.save(state);return Response.json({ok:true},{status:200});
     }
     if(url.pathname==='/fail'){
-      p.requests.push(now);m.requests.push(now);p.dayRequests++;m.dayRequests++;const est=Number(l.estimatedTokens)||0;p.tokens.push({t:now,n:est});m.tokens.push({t:now,n:est});p.dayTokens+=est;m.dayTokens+=est;
+      p.requests.push(now);m.requests.push(now);p.dayRequests++;m.dayRequests++;p.hourRequests++;const est=Number(l.estimatedTokens)||0;p.tokens.push({t:now,n:est});m.tokens.push({t:now,n:est});p.dayTokens+=est;m.dayTokens+=est;
       const status=Number(body.status)||599,retry=Math.max(0,Math.min(DAY,Number(body.retryAfterMs)||0));m.hits=asArray(m.hits).filter(t=>now-Number(t)<HOUR);m.hits.push(now);
       let duration=0,source='heuristic',reason='transient',target='model';
       if(status===401){duration=5*MINUTE;reason='authentication';target='provider'}
