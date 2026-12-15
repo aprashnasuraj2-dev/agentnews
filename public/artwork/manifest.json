@@ -1,0 +1,17 @@
+{
+  "nepal-edition": {
+    "src": "/artwork/nepal-edition.svg",
+    "width": 1200,
+    "height": 675
+  },
+  "literature-desk": {
+    "src": "/artwork/literature-desk.svg",
+    "width": 1200,
+    "height": 900
+  },
+  "kavi-newsroom": {
+    "src": "/artwork/kavi-newsroom.svg",
+    "width": 1200,
+    "height": 675
+  }
+}
