@@ -33,9 +33,9 @@ export function googleErrorQuota(raw){
  const details=data?.error?.details;if(!Array.isArray(details))return null;
  for(const d of details){for(const v of d?.violations||[]){
   const label=String(v.quotaId||'')+' '+String(v.quotaMetric||'');const n=Number(v.quotaValue);
-  if(!Number.isSafeInteger(n)||n<1)continue;
-  if(/perday|per_day|daily/i.test(label))return {kind:/token/i.test(label)?'tpd':'rpd',limit:n};
-  if(/perminute|per_minute/i.test(label))return {kind:/token/i.test(label)?'tpm':'rpm',limit:n};
+  const cap=Number.isSafeInteger(n)&&n>0?n:null;
+  if(/perday|per_day|daily/i.test(label))return {kind:/token/i.test(label)?'tpd':'rpd',limit:cap};
+  if(/perminute|per_minute/i.test(label))return {kind:/token/i.test(label)?'tpm':'rpm',limit:cap};
  }}
  return null;
 }
