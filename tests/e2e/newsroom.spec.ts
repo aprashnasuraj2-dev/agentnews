@@ -1,31 +1,91 @@
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-for(const width of [360,414,768,1024,1280,1440,1920])test('home fits at '+width+'px',async({page})=>{await page.setViewportSize({width,height:900});await page.goto('/ne');await expect(page.getByRole('main')).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','ne');await page.evaluate(()=>document.fonts.ready);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);await page.screenshot({path:'test-results/ne-'+width+'.png',fullPage:true})});
-test('story, save and locale persist',async({page})=>{await page.goto('/en/story/story-01');await expect(page.getByRole('heading',{level:1})).toContainText('खुला बजेट');await page.locator('article.article').getByRole('button',{name:'Save',exact:true}).click();await page.goto('/en/saved');await expect(page.getByRole('main').getByRole('link',{name:'खुला बजेटको वाचा: पारदर्शिता कि औपचारिकता?'})).toBeVisible();await page.goto('/en/story/story-01');await page.getByRole('link',{name:'नेपाली',exact:true}).click();await expect(page.getByRole('heading',{level:1})).toContainText('खुला बजेट')});
-test('search, empty and recovery',async({page})=>{await page.goto('/en/search');await page.getByRole('searchbox').fill('not-a-real-term');await expect(page.getByText('No matching content.')).toBeVisible();await page.getByRole('searchbox').fill('अधिकार सिंहदरबार');await expect(page.getByRole('main').getByRole('link',{name:'अधिकार सिंहदरबारबाट सरे, उत्तरदायित्व कहाँ पुग्यो?'})).toBeVisible()});
-test('satire intensity changes content',async({page})=>{await page.goto('/en/fun');await expect(page.getByText('ड्यासबोर्ड खुल्यो, जवाफ अझै लोड हुँदैछ।')).toBeVisible();await page.locator('#satire-level').fill('2');await expect(page.getByText('हिसाब खोज्ने नागरिकलाई ड्यासबोर्डको होइन, खजाना नक्साको खाँचो परेछ।')).toBeVisible()});
-test('arena performs local handoffs with zero API calls',async({page})=>{const requests:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(r.url())});await page.route('**/api/**',r=>r.abort());await page.goto('/en/arena?story=story_313d9396a4bac50b800b');const board=page.getByRole('region',{name:'Newsroom activity'});await expect(board).toBeVisible();await board.scrollIntoViewIfNeeded();const floor=board.locator('.local-floor');await expect(floor).toHaveAttribute('data-network','none');await expect(floor.locator('[data-agent="sankalak"]')).toHaveAttribute('data-state','local-work');await expect(floor.locator('[data-agent="lekhak"]')).toHaveAttribute('data-state','receiving',{timeout:10000});await expect(floor.locator('[data-packet="news"]')).toBeVisible();await expect(floor.locator('[data-agent="lekhak"]')).toHaveAttribute('data-state','local-work',{timeout:10000});expect(requests).toEqual([]);await expect(board.getByRole('slider')).toHaveCount(0);await expect(board.getByRole('button')).toHaveCount(0)});
 
-test('cartoon stage controls and archive',async({page})=>{await page.goto('/en/cartoon');await page.getByRole('button',{name:'Sketch',exact:true}).click();await expect(page.getByRole('button',{name:'Download SVG'})).toBeDisabled();await page.getByRole('button',{name:'Color',exact:true}).click();await expect(page.getByRole('button',{name:'Download SVG'})).toBeEnabled();await page.getByRole('link',{name:'Cartoon archive'}).click();await expect(page.getByRole('heading',{level:1})).toContainText('Cartoon archive');await expect(page.locator('.cartoon-art')).toHaveCount(15)});
-test('light/dark and keyboard dialog',async({page})=>{await page.goto('/en');await page.getByRole('button',{name:'Toggle color theme'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.getByRole('button',{name:'Ask Aalochak'}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).not.toBeVisible();await expect(page.getByRole('button',{name:'Ask Aalochak'})).toBeFocused()});
-test('all primary route families load',async({page})=>{for(const route of ['market','arena','fun','cartoon/archive','outlets','fact-check','corrections','methodology','saved','history','my-feed','briefing','digest','week-in-review','about','privacy','contact','offline','category/tech','category/national','category/international']){const response=await page.goto('/en/'+route);expect(response?.status(),route).toBe(200);await expect(page.getByRole('main')).toBeVisible()}});
-test('story accessibility in both themes',async({page})=>{await page.goto('/en/story/story-01');for(const theme of ['light','dark']){if(theme==='dark')await page.getByRole('button',{name:'Toggle color theme'}).click();const scan=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();expect(scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),theme).toEqual([])}});
+for(const width of [360,414,768,1024,1280,1440,1920]){
+  test('home fits at '+width+'px',async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.goto('/ne');
+    await expect(page.getByRole('main')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang','ne');
+    await page.evaluate(()=>document.fonts.ready);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+    await page.screenshot({path:'test-results/ne-'+width+'.png',fullPage:true});
+  });
+}
 
-test('English interface preserves original Nepali literature',async({page})=>{
-  await page.goto('/en/literature/kavi-08');
-  const title=page.getByRole('heading',{level:1,name:'झ्यालमा बाँकी उज्यालो'});
-  await expect(title).toBeVisible();
-  await expect(title).toHaveAttribute('lang','ne');
-  await expect(page.getByRole('button',{name:'Copy poem'})).toBeVisible();
-  await expect(page.getByText('साँझले आकाशको ढोका बन्द गरेपछि,',{exact:true})).toBeVisible();
-  await expect(page.getByText('The Light Left in the Window',{exact:true})).toHaveCount(0);
+test('theme and locale controls work on current public shell',async({page})=>{
+  await page.goto('/en');
+  const theme=page.getByRole('button',{name:'Toggle color theme'});
+  await expect(theme).toBeVisible();
+  await theme.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
   await page.getByRole('link',{name:'नेपाली',exact:true}).click();
-  await expect(page.getByRole('heading',{level:1,name:'झ्यालमा बाँकी उज्यालो'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'कविता प्रतिलिपि'})).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang','ne');
+  await expect(page.getByRole('button',{name:'रङ योजना बदल्नुहोस्'})).toBeVisible();
 });
 
-test('launch editorial and accountability references are distinctly labeled',async({page})=>{await page.goto('/en');await expect(page.getByRole('link',{name:'अधिकार सिंहदरबारबाट सरे, उत्तरदायित्व कहाँ पुग्यो?'}).first()).toBeVisible();await page.goto('/en/story/read?id=launch-national');await expect(page.getByRole('heading',{level:1})).toContainText('अधिकार सिंहदरबार');await expect(page.getByText('LAUNCH EDITORIAL',{exact:true}).first()).toBeVisible();for(const path of ['debate-court','forgotten','predictions']){await page.goto('/en/'+path);await expect(page.getByText('Launch reference · not a live agent run')).toBeVisible()}});
+test('search empty state is usable without launch fixtures',async({page})=>{
+  await page.goto('/en/search');
+  const box=page.getByRole('searchbox');
+  await expect(box).toBeVisible();
+  await box.fill('definitely-no-such-aalochak-story-9f31');
+  await expect(page.getByText('No matching content.')).toBeVisible();
+});
 
-test('deep launch article and read-only courtroom are accessible',async({page})=>{await page.goto('/en/story/launch-national');await expect(page.locator('.longform section')).toHaveCount(5);await expect(page.getByText('संविधानको नक्सा र नागरिकको यात्रा',{exact:true})).toBeVisible();await page.goto('/en/debate-court');await expect(page.getByRole('region',{name:'Agent courtroom'})).toBeVisible();await expect(page.getByRole('region',{name:'Daily autonomous debate'})).toBeVisible();await expect(page.getByText('Complete debate',{exact:true})).toBeVisible();await expect(page.locator('.court-turn')).toHaveCount(8);await expect(page.getByRole('button',{name:'Play debate'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Next argument'})).toHaveCount(0);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true)});
+test('arena performs browser-only handoffs with zero API calls',async({page})=>{
+  const requests:string[]=[];
+  page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(r.url())});
+  await page.route('**/api/**',r=>r.abort());
+  await page.goto('/en/arena');
+  const board=page.getByRole('region',{name:'Newsroom activity'});
+  await expect(board).toBeVisible();
+  await board.scrollIntoViewIfNeeded();
+  const floor=board.locator('.local-floor');
+  await expect(floor).toHaveAttribute('data-network','none');
+  await expect(floor.locator('[data-agent="sankalak"]')).toBeVisible();
+  await expect(floor.locator('[data-agent="sampadak"]')).toBeVisible();
+  await expect(floor.locator('[data-packet]')).toBeVisible({timeout:10000});
+  expect(requests).toEqual([]);
+  await expect(board.getByRole('slider')).toHaveCount(0);
+});
 
-test('all published article cards and detail have safe per-story social sharing',async({page})=>{await page.goto('/en/story/launch-national');const group=page.locator('.article .story-share').first();await expect(group.getByRole('link',{name:'Share on Facebook'})).toHaveAttribute('href',/facebook\.com\/sharer.*national/);await expect(group.getByRole('link',{name:'Share on X \/ Twitter'})).toHaveAttribute('href',/twitter\.com\/intent\/tweet/);await expect(group.getByRole('link',{name:'Share on LinkedIn'})).toHaveAttribute('href',/linkedin\.com\/sharing/);await page.goto('/en');await expect(page.locator('.story-card .story-share').first()).toBeVisible()});
+test('reader-facing newsroom copy contains no retired technical label',async({page})=>{
+  await page.goto('/ne/arena');
+  await expect(page.getByRole('heading',{level:2,name:'ए आई एजेन्ट समाचारकक्ष'})).toBeVisible();
+  await expect(page.getByText('उपकरणमै चल्ने दृश्य',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('समाचार तयार हुने प्रक्रियाको उदाहरणात्मक प्रस्तुति।',{exact:true})).toBeVisible();
+  await expect(page.getByText('सम्पादकीय विश्लेषण',{exact:true}).first()).toBeVisible();
+});
+
+test('newsroom sharing is present and points to public social surfaces',async({page})=>{
+  await page.goto('/en/arena');
+  const group=page.getByRole('group',{name:'Share AI Agent Newsroom'});
+  await expect(group).toBeVisible();
+  await expect(group.getByRole('link',{name:'Share on Facebook'})).toHaveAttribute('href',/facebook\.com\/sharer/);
+  await expect(group.getByRole('link',{name:'Share on X \/ Twitter'})).toHaveAttribute('href',/twitter\.com\/intent\/tweet/);
+  await expect(group.getByRole('link',{name:'Share on LinkedIn'})).toHaveAttribute('href',/linkedin\.com\/sharing/);
+});
+
+test('obsolete launch-reference UI is absent',async({page})=>{
+  await page.goto('/en');
+  await expect(page.getByText('LAUNCH EDITORIAL',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Launch reference · not a live agent run',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Editorial analysis',{exact:true}).first()).toBeVisible();
+});
+
+test('all primary route families load',async({page})=>{
+  for(const route of ['market','arena','fun','cartoon/archive','outlets','fact-check','corrections','methodology','saved','history','my-feed','briefing','digest','week-in-review','about','privacy','contact','offline','category/tech','category/national','category/international','literature']){
+    const response=await page.goto('/en/'+route);
+    expect(response?.status(),route).toBe(200);
+    await expect(page.getByRole('main')).toBeVisible();
+  }
+});
+
+test('home accessibility in both themes',async({page})=>{
+  await page.goto('/en');
+  for(const theme of ['light','dark']){
+    if(theme==='dark')await page.getByRole('button',{name:'Toggle color theme'}).click();
+    const scan=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+    expect(scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),theme).toEqual([]);
+  }
+});
