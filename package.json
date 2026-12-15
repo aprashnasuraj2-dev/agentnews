@@ -23,7 +23,7 @@
     "react-dom": "19.3.1",
     "recharts": "2.15.4",
     "nepali-date-converter": "3.4.2",
-    "sharp": "0.34.5"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "22.15.3",
