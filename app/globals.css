@@ -45,3 +45,5 @@
 .dossier-timeline ul{padding-inline-start:1rem;margin:.5rem 0}
 .dossier-leads{border:1px solid var(--line);padding:.85rem;margin:1rem 0}
 @media(max-width:600px){.court-turn.court-for,.court-turn.court-against{margin-inline:0}.court-case,.forgotten-case{padding:16px}.court-turn{padding:12px}}
+
+.longform{margin:2.5rem 0;line-height:1.9;max-width:75ch}.longform-kicker{letter-spacing:.12em;font-size:.78rem;text-transform:uppercase;border-bottom:2px solid #a82337;padding-bottom:.6rem;color:var(--muted)}.longform section{margin:2rem 0}.longform h2{font-size:clamp(1.22rem,2.5vw,1.7rem);line-height:1.45;margin-bottom:.65rem}.longform p{font-size:1.08rem;line-height:1.95;margin:0;white-space:pre-line}.longform section:first-of-type p:first-letter{font-size:1.4em;font-weight:700}
