@@ -250,6 +250,8 @@ async function handleTick(env,job){
     await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE status='queued' AND (fetched_at<?1 OR EXISTS(SELECT 1 FROM sources s WHERE s.id=raw_articles.source_id AND s.enabled=0))").bind(nowSec()-86400).run();
     await env.DB.prepare("UPDATE raw_articles SET status='new' WHERE status='queued' AND fetched_at>=?1 AND NOT EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis:'||raw_articles.id AND w.state IN ('waiting','leased')) AND NOT EXISTS(SELECT 1 FROM story_sources ss WHERE ss.article_id=raw_articles.id)").bind(nowSec()-86400).run();
     for(const body of [{type:'poem',date:day},{type:'accountability',kind:'prediction',day},{type:'accountability',kind:'debate',day},{type:'forgotten_check',day},{type:'satire',day}])await enqueue(env,body);
+    const repairRevision='auto-repair-v3',repair=await env.DB.prepare("SELECT ss.article_id FROM stories s JOIN story_sources ss ON ss.story_id=s.id JOIN raw_articles r ON r.id=ss.article_id JOIN sources src ON src.id=r.source_id WHERE s.status='rejected' AND s.updated_at>=?1 AND NOT EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis-repair:'||ss.article_id||':'||?2) ORDER BY s.updated_at DESC LIMIT 1").bind(nowSec()-7*86400,repairRevision).first();
+    if(repair?.article_id)await enqueue(env,{type:'analyze',articleId:repair.article_id,force:true,revision:repairRevision},120);
     await pumpWork(env,'poem');await pumpWork(env,'accountability');await pumpWork(env,'accountability');await pumpWork(env,'forgotten_check');await pumpWork(env,'satire');
   }
   if(!(await pumpWork(env,'analyze')))await pumpWork(env);
