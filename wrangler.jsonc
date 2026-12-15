@@ -71,7 +71,16 @@
     "TAVILY_DAILY_CAP": "20",
     "SEARXNG_HOURLY_CAP": "30",
     "DDGS_ENABLED": "false",
-    "DDGS_HOURLY_CAP": "10"
+    "DDGS_HOURLY_CAP": "10",
+    "GOOGLE_FREE_PROJECT_CONFIRMED": "false",
+    "GOOGLE_RPM_CAP": "3",
+    "GOOGLE_RPD_CAP": "24",
+    "GOOGLE_TPM_CAP": "24000",
+    "GOOGLE_TPD_CAP": "120000",
+    "GOOGLE_MODEL_RPD_CAP": "8",
+    "GOOGLE_MODEL_TPD_CAP": "60000",
+    "GOOGLE_RESERVED_REQUESTS": "5",
+    "GOOGLE_RESERVED_TOKENS": "24000"
   },
   "kv_namespaces": [
     {
