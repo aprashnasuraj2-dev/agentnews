@@ -172,7 +172,7 @@ export function poemReleaseTime(poem:Poem):number {
 export type ArchiveQuery={theme?:PoemTheme;mood?:PoemMood;date?:string;page?:number;pageSize?:number;ids?:readonly string[]};
 export function queryPoems(query:ArchiveQuery={},now=Date.now()):Page<Poem>{
   const day=kathmanduPoemDate(now);
-  const items=poems.filter(p=>p.date<day&&(!query.theme||p.theme===query.theme)&&(!query.mood||p.mood===query.mood)&&(!query.date||p.date===query.date)&&(!query.ids||query.ids.includes(p.id))).slice().reverse();
+  const items=poems.filter(p=>(p.date<day||(query.ids!==undefined&&p.date===day))&&(!query.theme||p.theme===query.theme)&&(!query.mood||p.mood===query.mood)&&(!query.date||p.date===query.date)&&(!query.ids||query.ids.includes(p.id))).slice().reverse();
   const pageSize=Number.isFinite(query.pageSize)?Math.max(1,Math.min(28,Math.floor(query.pageSize!))):6;
   const pages=Math.max(1,Math.ceil(items.length/pageSize));
   const page=Number.isFinite(query.page)?Math.max(1,Math.min(pages,Math.floor(query.page!))):1;
