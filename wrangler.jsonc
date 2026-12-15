@@ -57,6 +57,6 @@
     "NVIDIA_ACTIVE_MINUTES": "40",
     "CATALOG_TTL_SECONDS": "21600",
     "MAX_ROUTE_ATTEMPTS": "3",
-    "AGENT_TOOLS_ENABLED": "false"
+    "AGENT_TOOLS_ENABLED": "true"
   }
 }
