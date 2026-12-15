@@ -30,4 +30,7 @@ test('numeric provenance rejects invented public dates and amounts',()=>{
  assert.deepEqual(unsupportedNumericTokens({headline_ne:'पब्लिक प्रो २०२७ मा सार्वजनिक हुन्छ',summary_ne:'',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},evidence),['2027']);
  assert.deepEqual(unsupportedNumericTokens({headline_ne:'जी२० छलफल २०२६ मा भयो',summary_ne:'रकम १ खर्ब ९६ अर्ब',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},evidence),[]);
  assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'',analysis_ne:'लागत ९८ प्रतिशत बढ्यो',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},evidence),['98']);
+ assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'९० हजार घटना उल्लेख छन्',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},'over 90,000 cases were reported'),[]);
+ assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'१.६९ अर्ब रुपैयाँ',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},'Rs1.69 billion'),[]);
+ assert.deepEqual(unsupportedNumericTokens({headline_ne:'समाचार',summary_ne:'९० प्रतिशत बढ्यो',analysis_ne:'',missing_ne:'',impact_ne:'',simple_ne:'',claims:[]},'90,000 cases'),['90']);
 });
