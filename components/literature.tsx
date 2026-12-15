@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import {motion,useReducedMotion} from 'framer-motion';
+
 import {useCallback,useEffect,useId,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import {useEdition} from './preferences';
 import {ResourceView,useResource} from './resource';
@@ -73,8 +73,8 @@ export function PoemHome(){
   return <section><SectionHead title={t('साहित्य · आजको कविता','Literature · Poem of the day')} href="literature"/><div className={styles.homeCard}><NepalArtwork kind="literature-desk"/><MountainRule/>{state.status==='empty'?<NoDailyPoem/>:<ResourceView state={state} retry={retry}>{poem=>poem?<Excerpt poem={poem}/>:<NoDailyPoem/>}</ResourceView>}<Countdown/><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट · स्वतन्त्र साहित्यिक स्वर','Kavi Agent · an independent literary voice'))}</p></div></section>
 }
 function Verses({poem,size,reveal,animate=true}:{poem:Poem;size:number;reveal:number;animate?:boolean}){
-  const reduced=useReducedMotion();
-  return <div className={styles.verses} style={{'--verse-size':size+'px'} as CSSProperties}><section className={styles.verseEdition} lang="ne" aria-label="नेपाली कविता"><div key={reveal}>{poem.linesNe.map((line,i)=>line?<motion.p key={i} className={styles.line} initial={animate&&!reduced?{opacity:0,y:3}:false} animate={{opacity:1,y:0}} transition={{duration:reduced||!animate?0:.32,delay:reduced||!animate?0:i*.11}}>{line}</motion.p>:<div key={i} className={styles.stanzaBreak} aria-hidden="true"/>)}</div></section></div>
+
+  return <div className={styles.verses} style={{'--verse-size':size+'px'} as CSSProperties}><section className={styles.verseEdition} lang="ne" aria-label="नेपाली कविता"><div key={reveal}>{poem.linesNe.map((line,i)=>line?<p key={i} className={styles.line} style={animate?{animation:'verse-reveal .32s both',animationDelay:(i*.11)+'s'}:undefined}>{line}</p>:<div key={i} className={styles.stanzaBreak} aria-hidden="true"/>)}</div></section></div>
 }
 type AudioStatus='idle'|'speaking'|'paused'|'finished'|'unavailable'|'error';
 const voiceSubscribe=(fn:()=>void)=>{if(typeof speechSynthesis==='undefined')return()=>{};speechSynthesis.addEventListener('voiceschanged',fn);return()=>speechSynthesis.removeEventListener('voiceschanged',fn)};

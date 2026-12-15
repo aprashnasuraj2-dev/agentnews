@@ -1,5 +1,7 @@
 'use client';
 import Link from 'next/link';
+import launch from '@/public/launch-edition.json';
+import {route} from '@/lib/i18n';
 import {useCallback,useSyncExternalStore} from 'react';
 import {useEdition} from './preferences';
 import {useResource,ResourceView} from './resource';
@@ -9,7 +11,7 @@ type Side={argument_ne:string;weakness_ne:string;evidence_ids:string[]};
 type CourtRound={side:'for'|'against';stage:'opening'|'challenge'|'answer'|'closing';text_ne:string;evidence_ids:string[]};
 type Followup={url:string;kind:'archive_match'|'discovery_lead';observed_at:number;source_date?:number};
 type Payload={lede_ne?:string;rounds?:CourtRound[];reader_question_ne?:string;forecast_ne?:string;resolution_rule_ne?:string;reasoning_ne?:string;probability?:number;deadline?:string;motion_ne?:string;for?:Side;against?:Side;judgment_ne?:string;uncertainty_ne?:string;sources:Source[];receipt_pin:string;provider:string;model:string};
-type Item={discovery_checked_at?:number;discovery_result_count?:number;summary_ne?:string;missing_ne?:string;original_sources?:Source[];timeline?:Followup[];day?:string;story_id:string;slug:string;headline_ne:string;opened_at?:number;last_coverage_at?:number;last_checked_at?:number;latest_url?:string;candidate_url?:string;candidate_at?:number;candidate_similarity?:number;followup_debt?:number;payload?:Payload;resolution_status?:string;evidence_url?:string;explanation_ne?:string;method?:'ai_archive_assessed'|'editorial';revision?:number;outcome_sources?:Source[]};
+type Item={launch?:boolean;discovery_checked_at?:number;discovery_result_count?:number;summary_ne?:string;missing_ne?:string;original_sources?:Source[];timeline?:Followup[];day?:string;story_id:string;slug:string;headline_ne:string;opened_at?:number;last_coverage_at?:number;last_checked_at?:number;latest_url?:string;candidate_url?:string;candidate_at?:number;candidate_similarity?:number;followup_debt?:number;payload?:Payload;resolution_status?:string;evidence_url?:string;explanation_ne?:string;method?:'ai_archive_assessed'|'editorial';revision?:number;outcome_sources?:Source[]};
 type Snapshot={ok:boolean;kind:Kind;generated_at:number;checked_at?:number;day?:string;daily?:{state:string;published:number;runs:number;reason:string|null};items:Item[];stats?:{total:number;correct:number;incorrect:number;void:number;pending:number;accuracy:number|null}};
 const notEmpty=()=>false;
 const subscribeDay=(cb:()=>void)=>{const timer=setInterval(cb,60000);return()=>clearInterval(timer)};
