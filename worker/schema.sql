@@ -445,3 +445,10 @@ CREATE TABLE IF NOT EXISTS newsroom_checkpoints (
  payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
  created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS forgotten_archive_cursor (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ before_ts INTEGER NOT NULL,
+ before_id TEXT NOT NULL,
+ done INTEGER NOT NULL DEFAULT 0 CHECK(done IN (0,1))
+);
