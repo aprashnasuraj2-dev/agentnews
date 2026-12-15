@@ -3,23 +3,60 @@
   "name": "agentnews",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-15",
-  "workers_dev": true,
-  "observability": {"enabled": true},
-  "d1_databases": [{
-    "binding": "DB",
-    "database_name": "aalochak-content",
-    "database_id": "62a92773-0ec9-486d-a096-33abd7aa34bf"
-  }],
-  "queues": {
-    "producers": [{"binding": "JOBS", "queue": "aalochak-jobs"}],
-    "consumers": [{"queue": "aalochak-jobs", "max_batch_size": 4, "max_batch_timeout": 5, "max_retries": 4, "dead_letter_queue": "aalochak-deadletter", "max_concurrency": 4}]
+  "workers_dev": false,
+  "observability": {
+    "enabled": true
   },
-  "durable_objects": {"bindings": [{"name": "RATE_GOVERNOR", "class_name": "RateGovernor"}]},
-  "exports": {"RateGovernor": {"type": "durable-object", "storage": "sqlite"}},
-  "triggers": {"crons": ["* * * * *"]},
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "aalochak-content",
+      "database_id": "62a92773-0ec9-486d-a096-33abd7aa34bf"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "JOBS",
+        "queue": "aalochak-jobs"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "aalochak-jobs",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_retries": 4,
+        "dead_letter_queue": "aalochak-deadletter",
+        "max_concurrency": 1
+      }
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RATE_GOVERNOR",
+        "class_name": "RateGovernor"
+      }
+    ]
+  },
+  "exports": {
+    "RateGovernor": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
   "vars": {
-    "PUBLIC_ORIGIN": "https://aalochakagent.dev",
+    "PUBLIC_ORIGIN": "https://aalochak-ai.pages.dev",
     "NVIDIA_RPM_CAP": "40",
-    "NVIDIA_ACTIVE_MINUTES": "40"
+    "NVIDIA_ACTIVE_MINUTES": "40",
+    "CATALOG_TTL_SECONDS": "21600",
+    "MAX_ROUTE_ATTEMPTS": "3",
+    "AGENT_TOOLS_ENABLED": "false"
   }
 }

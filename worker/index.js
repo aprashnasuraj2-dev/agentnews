@@ -1,10 +1,12 @@
 /* eslint-disable */
 import {parseFeed,canonicalizeUrl,titleKey} from './rss.js';
-import {infer,providerStatus} from './providers.js';
+import {providerStatus} from './providers.js';
+import {refreshAllCatalogs} from './control-plane.js';
+export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/1.0.0';
+const AGENT_VERSION='aalochak-newsroom/1.1.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -12,9 +14,9 @@ const uid=(prefix='id')=>prefix+'_'+crypto.randomUUID().replaceAll('-','');
 async function sha256(value){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function nptDate(ms=Date.now()){return new Date(ms+20_700_000).toISOString().slice(0,10)}
 function safeSlug(value){return value.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,72)||'story'}
-function cors(req){
-  const origin=req.headers.get('origin');const allowed=!origin||origin==='https://aalochakagent.dev'||origin==='https://www.aalochakagent.dev';
-  return allowed?{'access-control-allow-origin':origin||'https://aalochakagent.dev','vary':'Origin'}:{};
+function cors(req,env){
+  const canonical=env.PUBLIC_ORIGIN||'https://aalochak-ai.pages.dev',origin=req.headers.get('origin');const allowed=!origin||origin===canonical;
+  return allowed?{'access-control-allow-origin':origin||canonical,'vary':'Origin'}:{};
 }
 async function lock(env,key,ttl=300){
   const now=nowSec(),expires=now+ttl;
@@ -31,7 +33,7 @@ async function startRun(env,type,source,meta={}){const id=uid('run');await env.D
 async function finishRun(env,id,state,extra={}){await env.DB.prepare("UPDATE agent_runs SET state=?2,finished_at=?3,error=?4,provider=COALESCE(?5,provider),model=COALESCE(?6,model),request_count=request_count+?7 WHERE id=?1").bind(id,state,nowSec(),extra.error||null,extra.provider||null,extra.model||null,extra.requests||0).run()}
 async function enqueue(env,body,delaySeconds=0){await env.JOBS.send(body,{delaySeconds})}
 async function ingestSource(env,source,runId){
-  const headers={'user-agent':'AalochakBot/1.0 (+https://aalochakagent.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
+  const headers={'user-agent':'AalochakBot/1.1 (+https://aalochak-ai.pages.dev/methodology)','accept':'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5'};
   if(source.etag)headers['if-none-match']=source.etag;if(source.last_modified)headers['if-modified-since']=source.last_modified;
   const res=await fetch(source.feed_url,{headers,signal:AbortSignal.timeout(12_000)});
   if(res.status===304){await event(env,runId,'सङ्कलक','collect','स्रोतमा नयाँ RSS सामग्री भेटिएन।',{source:source.id});return 0}
@@ -66,21 +68,24 @@ async function handleIngest(env,job){
 }
 async function handleAnalyze(env,job){
   const runId=await startRun(env,'analyze','queue',job);try{
-    const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article){await finishRun(env,runId,'skipped');return}
+    const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||article.status==='analyzed'){await finishRun(env,runId,'skipped');return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');
-    await event(env,runId,'विश्लेषक','analyze','उपलब्ध स्रोत-सन्दर्भबाट नेपाली विश्लेषण तयार हुँदैछ।',{articleId:article.id});
+    const related=(await env.DB.prepare("SELECT r.*,s.name outlet FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key).all()).results;
+    const sourceCount=new Set(related.map(r=>r.source_id)).size||1;
+    await event(env,runId,'विश्लेषक','analyze','उपलब्ध स्रोत-सन्दर्भबाट सीमित बजेटभित्र नेपाली विश्लेषण तयार हुँदैछ।',{articleId:article.id,sourceCount});
     const x=await analyzeArticle(env,article,source);
-    const base=await sha256(article.id+'\n'+x.headline_ne),id='story_'+base.slice(0,20),slug=safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec();
+    const publishable=sourceCount>=2&&x.confidence>=60,status=publishable?'published':'review';
+    const base=await sha256(article.id+'\n'+x.headline_ne),id='story_'+base.slice(0,20),slug=safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec(),published=publishable?ts:null;
     await env.DB.prepare(`INSERT OR IGNORE INTO stories(id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,status,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model,is_demo)
-      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'published',?9,?10,1,?11,?11,?12,?13,?14,0)`).bind(id,slug,x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.category,x.confidence,x.framing_score,ts,AGENT_VERSION,x._route.provider,x._route.model).run();
-    await env.DB.prepare(`INSERT OR IGNORE INTO story_sources(story_id,article_id,outlet_name,original_headline,url,published_at,content_hash) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(id,article.id,source.name,article.title,article.url,article.published_at,article.content_hash).run();
-    for(const claim of x.claims){const cid=uid('claim');await env.DB.prepare(`INSERT INTO claims(id,story_id,text_ne,status,explanation_ne,evidence_json,confidence) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(cid,id,claim.text_ne,claim.status,claim.explanation_ne,JSON.stringify([{article_id:article.id,url:article.url}]),claim.confidence).run()}
-    await env.DB.prepare('INSERT OR IGNORE INTO story_versions(story_id,version,payload_json,reason,created_at,provider,model) VALUES(?1,1,?2,?3,?4,?5,?6)').bind(id,JSON.stringify({...x,_route:undefined}),'initial agent publication',ts,x._route.provider,x._route.model).run();
+      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,0)`).bind(id,slug,x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.category,status,x.confidence,x.framing_score,sourceCount,published,ts,AGENT_VERSION,x._route.provider,x._route.model).run();
+    for(const r of related){await env.DB.prepare(`INSERT OR IGNORE INTO story_sources(story_id,article_id,outlet_name,original_headline,url,published_at,content_hash) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(id,r.id,r.outlet,r.title,r.url,r.published_at,r.content_hash).run()}
+    for(const claim of x.claims){const cid=uid('claim');await env.DB.prepare(`INSERT INTO claims(id,story_id,text_ne,status,explanation_ne,evidence_json,confidence) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(cid,id,claim.text_ne,claim.status,claim.explanation_ne,JSON.stringify(related.slice(0,4).map(r=>({article_id:r.id,url:r.url}))),claim.confidence).run()}
+    await env.DB.prepare('INSERT OR IGNORE INTO story_versions(story_id,version,payload_json,reason,created_at,provider,model) VALUES(?1,1,?2,?3,?4,?5,?6)').bind(id,JSON.stringify({...x,_route:undefined,_receipt:undefined}),publishable?'initial agent publication':'initial agent review draft',ts,x._route.provider,x._route.model).run();
     await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE id=?1").bind(article.id).run();
-    await event(env,runId,'तथ्य','verify','दाबीहरूलाई उपलब्ध स्रोत-सन्दर्भसँग जोडियो; स्वतन्त्र पुष्टि नपुगेको दाबी स्पष्ट चिन्हित छ।',{claims:x.claims.length});
-    await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र नेपालका लागि प्रभाव प्रकाशनमा जोडियो।',{storyId:id,confidence:x.confidence});
-    await event(env,runId,'सम्पादक','publish','विश्लेषण प्रकाशित भयो; मूल लेख पुनःप्रकाशित गरिएको छैन।',{storyId:id});
-    await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:1});
+    await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'स्वतन्त्र दोस्रो स्रोत नपुगेकाले सामग्री स्वतः प्रकाशित गरिएको छैन।',{sourceCount,confidence:x.confidence});
+    await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
+    await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'विश्लेषण review अवस्थामा रोकियो; थप स्वतन्त्र स्रोत आवश्यक छ।',{storyId:id});
+    await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});
   }catch(e){await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
 async function handlePoem(env,job){
@@ -117,14 +122,16 @@ async function handleCleanup(env){
     await finishRun(env,runId,'succeeded');
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}
 }
+async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env);await event(env,runId,'राउटर','catalog','प्रदायक model catalog metadata मात्र refresh गरियो; inference probe चलाइएन।',{result});await finishRun(env,runId,'succeeded')}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500)});throw e}}
 async function handleTick(env,job){
   const d=new Date(job.scheduledAt||Date.now()),m=d.getUTCMinutes(),h=d.getUTCHours();
   if(m%10===0)await enqueue(env,{type:'ingest'});
+  if(m===5&&h%6===0)await enqueue(env,{type:'catalog_refresh'});
   if(h===18&&m===15)await enqueue(env,{type:'poem',date:nptDate(job.scheduledAt||Date.now())});
   if(h===18&&m===25)await enqueue(env,{type:'satire'});
   if(h===20&&m===30)await enqueue(env,{type:'cleanup'});
 }
-async function consume(env,job){switch(job.type){case'tick':return handleTick(env,job);case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
+async function consume(env,job){switch(job.type){case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'ingest':return handleIngest(env,job);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){
   const category=url.searchParams.get('category'),limit=Math.max(1,Math.min(30,Number(url.searchParams.get('limit'))||12)),cursor=Number(url.searchParams.get('before'))||2147483647;
   const q=category?env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND category=?1 AND published_at<?2 ORDER BY published_at DESC LIMIT ?3").bind(category,cursor,limit):env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,category,confidence,framing_score,source_count,published_at,agent_version,provider,model FROM stories WHERE status='published' AND published_at<?1 ORDER BY published_at DESC LIMIT ?2").bind(cursor,limit);
@@ -146,22 +153,13 @@ async function poemArchive(env,url){
 }
 async function health(env,deep){
   const db=await env.DB.prepare('SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM poems) poems,(SELECT COUNT(*) FROM sources WHERE enabled=1) sources').first();
-  const body={ok:true,service:'agentnews',version:AGENT_VERSION,domain:'aalochakagent.dev',database:db,server_time:new Date().toISOString(),npt_date:nptDate()};
+  const body={ok:true,service:'agentnews',version:AGENT_VERSION,domain:env.PUBLIC_ORIGIN||'https://aalochak-ai.pages.dev',database:db,server_time:new Date().toISOString(),npt_date:nptDate()};
   if(deep)body.providers=await providerStatus(env);return j(body,200,{'cache-control':'no-store'});
-}
-export class RateGovernor{
-  constructor(ctx){this.ctx=ctx}
-  async fetch(req){
-    if(req.method!=='POST')return new Response('method', {status:405});
-    const {provider,limit,windowMs}=await req.json(),now=Date.now(),key='rate:'+provider;let s=await this.ctx.storage.get(key);
-    if(!s||now-s.start>=windowMs)s={start:now,count:0};if(s.count>=limit)return j({allowed:false,retryAfterMs:Math.max(1,windowMs-(now-s.start))},429,{'cache-control':'no-store'});
-    s.count++;await this.ctx.storage.put(key,s);return j({allowed:true,count:s.count,remaining:Math.max(0,limit-s.count)},200,{'cache-control':'no-store'});
-  }
 }
 export default{
   async fetch(request,env,ctx){
     const url=new URL(request.url),path=url.pathname;
-    if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors(request),'access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'}});
+    if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...cors(request,env),'access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'}});
     try{
       let response;
       if(path==='/api/health')response=await health(env,url.searchParams.get('deep')==='1');
@@ -173,7 +171,7 @@ export default{
       else if(path==='/api/fun')response=j({ok:true,items:(await env.DB.prepare("SELECT * FROM creative_items WHERE status='published' ORDER BY published_at DESC LIMIT 20").all()).results});
       else if(path==='/api/agents/events'){const rows=(await env.DB.prepare("SELECT e.*,r.job_type,r.state FROM agent_events e JOIN agent_runs r ON r.id=e.run_id ORDER BY e.id DESC LIMIT 100").all()).results;response=j({ok:true,items:rows.reverse()},200,{'cache-control':'public,max-age=5,s-maxage=10'})}
       else response=err('not found',404);
-      const h=new Headers(response.headers);for(const [k,v] of Object.entries(cors(request)))h.set(k,v);return new Response(response.body,{status:response.status,headers:h});
+      const h=new Headers(response.headers);for(const [k,v] of Object.entries(cors(request,env)))h.set(k,v);return new Response(response.body,{status:response.status,headers:h});
     }catch(e){console.error('request_error',String(e?.stack||e));return err('internal error',500)}
   },
   async scheduled(controller,env,ctx){ctx.waitUntil(enqueue(env,{type:'tick',scheduledAt:controller.scheduledTime}))},
