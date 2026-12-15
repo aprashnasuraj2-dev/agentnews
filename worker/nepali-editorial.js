@@ -1,0 +1,33 @@
+// Shared editorial instructions and conservative deterministic admission.
+export const NEPALI_EDITORIAL_POLICY = [
+ 'अनिवार्य सम्पादकीय भाषा: मानक, शुद्ध, स्वाभाविक र सम्मानजनक नेपाली।',
+ 'सबै वास्तविक व्यक्तिको पद, विचार वा राजनीतिक पक्ष जेसुकै भए पनि समान उच्च आदरार्थी भाषा प्रयोग गर्नुहोस्। राष्ट्रपति, प्रधानमन्त्री, मन्त्री, न्यायाधीश, सांसद, कर्मचारी, श्रमिक र नागरिकका लागि उहाँ/उहाँले, गर्नुभयो, भन्नुभयो, बताउनुभयो, आह्वान गर्नुभयो, गर्नुभएको छ, हुनुहुन्छ प्रयोग गर्नुहोस्।',
+ 'गलत: राष्ट्रपतिले बोलायो, प्रधानमन्त्रीले भन्यो, मन्त्रीले गर्‍यो, उहाँले बतायो। सही: राष्ट्रपतिले आह्वान गर्नुभयो, प्रधानमन्त्रीले भन्नुभयो, मन्त्रीले गर्नुभयो, उहाँले बताउनुभयो।',
+ 'व्यक्ति र संस्था छुट्याउनुहोस्: सरकारले निर्णय गर्‍यो, अदालतले आदेश दियो, दलहरूले माग गरे; तर प्रधानमन्त्रीले निर्णय गर्नुभयो, न्यायाधीशले भन्नुभयो। कर्ता, वचन, काल र क्रियापद मिलाउनुहोस्।',
+ 'शीर्षक, सारांश, विश्लेषण, सरल समाचार, दाबी, स्पष्टीकरण, बहस र भविष्यवाणीमा पूर्ण वाक्य र शुद्ध शब्द प्रयोग गर्नुहोस्। अनावश्यक हिन्दी वा अङ्ग्रेजी मिश्रण नगर्नुहोस्। कविता र व्यङ्ग्यको सिर्जनात्मक शैली कायम राख्दै वास्तविक व्यक्तिको अपमान नगर्नुहोस्। निर्णय र नीतिको कडा आलोचना गर्न सकिन्छ।',
+ 'मूल स्रोतका हुबहु शीर्षक र उद्धरण नबदल्नुहोस्। बनावटी उद्धरण, मिति, कार्यसूची, कारण वा तथ्य नथप्नुहोस्। तथ्य, अनुमान र विचार अलग राख्नुहोस्। एकाइ र गणना जाँच्नुहोस्: १ खर्ब ९६ अर्ब भनेको २ खर्बको ९८ प्रतिशत हो, आधा होइन।',
+ 'उत्तर पठाउनुअघि सबै सार्वजनिक नेपाली फिल्डको भाषा, आदरार्थी क्रियापद, वाक्य र गणना यही आह्वानभित्र पुनः जाँच्नुहोस्।'
+].join('\n');
+const subject='(?:राष्ट्रपति|उपराष्ट्रपति|प्रधानमन्त्री|मुख्यमन्त्री|मन्त्री|सभामुख|उपसभामुख|न्यायाधीश|प्रधानन्यायाधीश|सांसद|राजदूत|अध्यक्ष|सचिव|उहाँ|वहाँ)';
+const direct=new RegExp('(?:^|[^\\p{L}\\p{M}])'+subject+'(?:[ \\t]+[\\p{L}\\p{M}]+){0,4}ले(?=[ \\t])','gu');
+const low=/(?:^|[\s,;:])(?:बोलायो|भन्यो|बतायो|गर्?[‍‌]?यो|आयो|गयो|दियो|लियो|सुनायो|जनायो|राख्यो|उठायो|लेख्यो|देखायो|सोध्यो|खोल्यो|बनायो)(?=$|[\s।,.!?;:])/u;
+export function honorificViolation(value){
+ if(typeof value!=='string')return false;
+ const prose=value.normalize('NFC').replace(/“[^”]*”|"[^"\n]*"|‘[^’]*’/gu,' ');
+ for(const m of prose.matchAll(direct)){
+  const tail=prose.slice(m.index+m[0].length,m.index+m[0].length+110).split(/[।.!?;\n]/u)[0];
+  const own=tail.split(/\s[\p{L}\p{M}]+ले(?=\s)/u)[0];
+  if(low.test(own))return true;
+ }
+ return false;
+}
+export function assertPublicNepali(value){
+ const visit=(v,k='')=>{
+  if(['excerpt','original_headline','source_headlines_ne','entities_ne'].includes(k))return;
+  if(typeof v==='string'){if((k.endsWith('_ne')||/^line_\d\d$/.test(k))&&honorificViolation(v))throw new Error('NEPALI_HONORIFIC:'+k);return}
+  if(Array.isArray(v)){for(const x of v)visit(x,k);return}
+  if(v&&typeof v==='object')for(const [key,x] of Object.entries(v))visit(x,key);
+ };
+ visit(value);return value;
+}
+export const editorialPurpose=p=>['analysis','poem','satire','prediction','debate','forgotten','illustration','cartoon'].includes(p)||p.startsWith('court:');

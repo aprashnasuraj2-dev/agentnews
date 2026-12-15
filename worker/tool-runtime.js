@@ -1,4 +1,5 @@
-import {infer} from './providers.js';
+import {infer,parseJsonObject} from './providers.js';
+import {NEPALI_EDITORIAL_POLICY,assertPublicNepali,editorialPurpose} from './nepali-editorial.js';
 
 const DEFAULTS=Object.freeze({maxModelCalls:4,maxToolCalls:6,maxTotalCalls:8,maxSteps:4,maxContextBytes:48_000,maxOutputChars:12_000,timeoutMs:75_000});
 const MAXIMA=Object.freeze({maxModelCalls:10,maxToolCalls:12,maxTotalCalls:16,maxSteps:8,maxContextBytes:96_000,maxOutputChars:24_000,timeoutMs:420_000});
@@ -29,9 +30,12 @@ function normalizeTools(tools){
 }
 export async function runAgent(env,{messages,tools=[],limits:rawLimits={},temperature=.2,maxTokens=1200,purpose='agent',validate,jsonSchema}={}){
   const budget=new ExecutionBudget(rawLimits),approved=normalizeTools(tools),byName=new Map(approved.map(t=>[t.name,t])),conversation=structuredClone(messages),seenCalls=new Set(),deadline=AbortSignal.timeout(budget.limits.timeoutMs);
+  const publicEditorial=editorialPurpose(purpose);
+  if(publicEditorial){const sys=conversation.find(m=>m.role==='system');if(sys)sys.content=String(sys.content||'')+'\n\n'+NEPALI_EDITORIAL_POLICY;else conversation.unshift({role:'system',content:NEPALI_EDITORIAL_POLICY})}
+  const admission=publicEditorial?(raw)=>{assertPublicNepali(parseJsonObject(raw));if(validate)validate(raw)}:validate;
   for(;;){
     budget.nextStep();budget.checkContext(conversation);budget.consumeModel();
-    const r=await infer(env,{messages:conversation,tools:approved.length?toolEnvelope(approved):undefined,temperature,maxTokens,purpose,signal:deadline,validate,jsonSchema});
+    const r=await infer(env,{messages:conversation,tools:approved.length?toolEnvelope(approved):undefined,temperature,maxTokens,purpose,signal:deadline,validate:admission,jsonSchema});
     budget.routes.push({provider:r.provider,model:r.model,decisions:r.decisions});
     const msg=r.message||{role:'assistant',content:r.text||''};budget.addOutput(msg.content||'');
     const calls=Array.isArray(msg.tool_calls)?msg.tool_calls:[];
