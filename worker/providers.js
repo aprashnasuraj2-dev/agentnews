@@ -1,3 +1,4 @@
+import {publishActivity} from './activity.js';
 /* eslint-disable */
 import {PROVIDERS,routeCandidates,admitRoute,settleRoute,failRoute,markRouteSuccess,markRouteFailureUsage,catalogStatus} from './control-plane.js';
 
@@ -34,6 +35,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
   const lease=admission.lease,attemptId=crypto.randomUUID(),start=Date.now(),record={provider:route.platform,model:route.model_id,status:'sent'};
   if(env.__work){try{await markDispatch(env,route,purpose,est,attemptId)}catch(e){await settleRoute(env,lease,{}).catch(()=>{});throw e}}
   dispatched++;trace.push(record);
+  if(env.__work&&!env.__work.id.startsWith('probe:'))await publishActivity(env);
   let status=599,settled=false,usage={},retryable=false;
   const finish=async result=>{record.status=result;record.latencyMs=Date.now()-start;if(env.__work)await env.DB.prepare('UPDATE newsroom_inference_attempts SET status=?2,finished_at=?3,actual_tokens=?4,latency_ms=?5 WHERE id=?1').bind(attemptId,result,Math.floor(Date.now()/1000),Number(usage.total_tokens)||null,record.latencyMs).run()};
   try{

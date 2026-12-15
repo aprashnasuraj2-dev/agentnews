@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+// @ts-expect-error Worker JavaScript module
+import {activityRole,publicAttempt} from '../worker/activity.js';
+test('only active leased dispatches qualify as actual work, never expired or completed attempts',()=>{const a={id:'x',work_id:'debate:2026-12-15',purpose:'court:against-challenge',provider:'groq',model:'m',started_at:100,status:'sent',work_state:'leased',phase:'dispatched',lease_until:500};assert.equal(activityRole(a.purpose),'pratibadi');assert.equal(publicAttempt(a,110).status,'running');assert.equal(publicAttempt(a,401).status,'unconfirmed');assert.equal(publicAttempt({...a,work_state:'waiting'},110).status,'unconfirmed');assert.equal(publicAttempt({...a,status:'validated'},110).status,'validated');assert.equal(publicAttempt({...a,purpose:'qualification'},110),null)});

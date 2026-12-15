@@ -1,0 +1,34 @@
+// Publish safe, bounded public telemetry from actual work, never from browser activity.
+const now=()=>Math.floor(Date.now()/1000);
+const courtRoles={'court:for-open':'adhivakta','court:against-challenge':'pratibadi','court:for-rebuttal':'adhivakta','court:against-rebuttal':'pratibadi','court:judge':'nyayadhish'};
+export const activityRole=purpose=>courtRoles[purpose]||({analysis:'lekhak',poem:'kavi',satire:'byangyakar',prediction:'aalochak',debate:'aalochak',ingest:'sankalak'}[purpose]||'');
+export function publicAttempt(row,t){
+ const agent=activityRole(row.purpose);if(!agent)return null;
+ const deadline=row.started_at+((row.purpose==='analysis'||row.purpose==='debate'||row.purpose.startsWith('court:'))?300:180);
+ const running=row.status==='sent'&&row.work_state==='leased'&&row.phase==='dispatched'&&row.lease_until>t&&deadline>t;
+ return {id:row.id,agent,purpose:row.purpose,provider:row.provider,model:row.model,started_at:row.started_at,finished_at:row.finished_at,status:running?'running':row.status==='sent'?'unconfirmed':row.status,valid_until:running?Math.min(deadline,row.lease_until):null,actual_tokens:row.actual_tokens,latency_ms:row.latency_ms,day:row.work_id.startsWith('debate:')?row.work_id.slice(7):null};
+}
+export async function publishActivity(env){
+ if(!env.PUBLIC_CACHE)return;
+ try{
+  const t=now(),day=new Date((t+20700)*1000).toISOString().slice(0,10),window=new Date(t*1000).toISOString().slice(0,10);
+  // Atomic daily cap and minimum interval; preserve other KV write capacity. No separate Cron.
+  const admitted=await env.DB.prepare("INSERT INTO external_quota_windows(kind,window_key,units,requests,updated_at) VALUES('public_activity',?1,1,1,?2) ON CONFLICT(kind,window_key) DO UPDATE SET units=units+1,requests=requests+1,updated_at=excluded.updated_at WHERE requests<400 AND updated_at<excluded.updated_at RETURNING requests").bind(window,t).first();
+  if(!admitted)return;
+  const [attempts,ingest,caseRow,daily,work,feed]=await Promise.all([
+   env.DB.prepare("SELECT a.id,a.work_id,a.purpose,a.provider,a.model,a.started_at,a.finished_at,a.status,a.actual_tokens,a.latency_ms,w.state work_state,w.phase,w.lease_until FROM newsroom_inference_attempts a JOIN newsroom_work w ON w.id=a.work_id WHERE w.type<>'release_probe' AND a.started_at>=?1 ORDER BY a.started_at DESC LIMIT 30").bind(t-86400).all(),
+   env.DB.prepare("SELECT id,state,started_at,finished_at FROM agent_runs WHERE job_type='ingest' AND started_at>=?1 ORDER BY started_at DESC LIMIT 2").bind(t-86400).all(),
+   env.DB.prepare("SELECT story_id,context_json,stage,rounds_json,trace_json,updated_at FROM court_progress WHERE case_id=?1 AND origin='newsroom'").bind(day).first(),
+   env.DB.prepare("SELECT state,reason,story_id,published_at FROM accountability_daily WHERE kind='debate' AND day=?1").bind(day).first(),
+   env.DB.prepare("SELECT state,phase,due_at,reason FROM newsroom_work WHERE id=?1").bind('debate:'+day).first(),
+   env.DB.prepare("SELECT COUNT(*) enabled,MAX(h.last_success_at) last_success_at FROM sources s LEFT JOIN source_health h ON h.source_id=s.id WHERE s.enabled=1").first()
+  ]);
+  const activity=attempts.results.map(r=>publicAttempt(r,t)).filter(Boolean);
+  for(const r of ingest.results){const active=r.state==='running'&&r.started_at+90>t;activity.push({id:r.id,agent:'sankalak',purpose:'ingest',started_at:r.started_at,finished_at:r.finished_at,status:active?'running':r.state==='running'?'unconfirmed':r.state,valid_until:active?r.started_at+90:null,provider:null,model:null,day:null})}
+  activity.sort((a,b)=>b.started_at-a.started_at);
+  const context=caseRow?JSON.parse(caseRow.context_json):null,rounds=caseRow?JSON.parse(caseRow.rounds_json):[],trace=caseRow?JSON.parse(caseRow.trace_json):[];
+  const court={day,state:daily?.state==='published'?'published':work?.state==='failed'||work?.state==='uncertain'||work?.state==='expired'?work.state:work?.state==='waiting'?'waiting':daily?.state||'waiting',headline_ne:context?.story?.headline_ne||null,completed:daily?.state==='published'?5:caseRow?.stage||0,rounds,trace,sources:(context?.sources||[]).map(({article_id,outlet_name,headline_ne,url})=>({article_id,outlet_name,headline_ne,url})),next_attempt_at:work?.state==='waiting'?work.due_at:null,reason:!caseRow&&!daily?.story_id?'awaiting_evidence':work?.state==='waiting'?'scheduled_retry':null};
+  const snapshot={ok:true,schema:'aalochak-activity/v1',generated_at:t,day,activity,court,feeds:{enabled:feed?.enabled||0,last_success_at:feed?.last_success_at||null,tick_minutes:10,minimum_interval_minutes:30,max_feeds_per_tick:2}};
+  await env.PUBLIC_CACHE.put('public:activity:v1',JSON.stringify(snapshot));
+ }catch(e){console.warn('public_activity_snapshot_unavailable',String(e?.message||e).slice(0,160))}
+}
