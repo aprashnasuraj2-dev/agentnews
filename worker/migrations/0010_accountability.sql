@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS prediction_outcomes (
  FOREIGN KEY(kind,day) REFERENCES accountability_daily(kind,day)
 );
 CREATE TRIGGER IF NOT EXISTS prediction_outcomes_admission BEFORE INSERT ON prediction_outcomes
-WHEN NOT EXISTS(SELECT 1 FROM accountability_daily WHERE kind='prediction' AND day=NEW.day AND state='published' AND json_extract(payload_json,'$.deadline')<=date(NEW.resolved_at,'unixepoch','+5 hours','+45 minutes'))
+WHEN NOT EXISTS(SELECT 1 FROM accountability_daily WHERE kind='prediction' AND day=NEW.day AND state='published' AND json_extract(payload_json,'$.deadline')<date(NEW.resolved_at,'unixepoch','+5 hours','+45 minutes'))
 BEGIN SELECT RAISE(ABORT,'prediction not published or deadline not reached'); END;
 CREATE TRIGGER IF NOT EXISTS prediction_outcomes_no_update BEFORE UPDATE ON prediction_outcomes BEGIN SELECT RAISE(ABORT,'append-only resolution'); END;
 CREATE TRIGGER IF NOT EXISTS prediction_outcomes_no_delete BEFORE DELETE ON prediction_outcomes BEGIN SELECT RAISE(ABORT,'append-only resolution'); END;
@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS forgotten_topics (
  last_coverage_at INTEGER NOT NULL,
  last_checked_at INTEGER NOT NULL DEFAULT 0,
  latest_url TEXT,
+ candidate_url TEXT,
+ candidate_at INTEGER,
+ candidate_similarity REAL,
  followup_debt INTEGER NOT NULL DEFAULT 0 CHECK(followup_debt BETWEEN 0 AND 100)
 );
 CREATE INDEX IF NOT EXISTS idx_forgotten_check ON forgotten_topics(last_checked_at,story_id);
