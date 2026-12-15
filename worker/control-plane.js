@@ -97,7 +97,9 @@ function modelScore(row,requiresTools){
   return score;
 }
 async function readRoutes(env,requiresTools){
-  const rows=(await env.DB.prepare("SELECT platform,model_id,display_name,free_eligible,supports_tools,tools_qualified,context_window,rpm_limit,rpd_limit,tpm_limit,tpd_limit,verification_basis,failure_count FROM provider_models WHERE enabled=1 AND free_eligible=1"+(requiresTools?" AND supports_tools=1 AND tools_qualified=1":"")+" ORDER BY platform,model_id LIMIT 180").all()).results;
+  const now=nowMs();
+  const sql="SELECT m.platform,m.model_id,m.display_name,m.free_eligible,m.supports_tools,m.tools_qualified,m.context_window,m.rpm_limit,m.rpd_limit,m.tpm_limit,m.tpd_limit,m.verification_basis,m.failure_count,q.chat_ok,q.tools_ok,q.expires_at FROM provider_models m JOIN provider_qualifications q ON q.platform=m.platform AND q.model_id=m.model_id WHERE m.enabled=1 AND m.free_eligible=1 AND q.status='passed' AND q.chat_ok=1 AND q.expires_at>?1"+(requiresTools?" AND m.supports_tools=1 AND m.tools_qualified=1 AND q.tools_ok=1":"")+" ORDER BY m.platform,m.model_id LIMIT 180";
+  const rows=(await env.DB.prepare(sql).bind(now).all()).results;
   return rows.map(r=>{const d=PROVIDERS[r.platform];return {...r,base:d?.base,secret:d?.secret,extraHeaders:d?.extraHeaders||null,providerRpm:r.platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d?.rpm,providerHourCap:d?.hourly||null,maxConcurrent:d?.maxConcurrent||1,activeMinutes:r.platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d?.activeMinutes||60)}}).filter(r=>r.base).sort((a,b)=>modelScore(b,requiresTools)-modelScore(a,requiresTools));
 }
 export async function exactRoute(env,platform,model){
