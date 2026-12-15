@@ -6,6 +6,7 @@ export const dayNpt=(ms=Date.now())=>new Date(ms+20700000).toISOString().slice(0
 const dayEnd=day=>Date.parse(day+'T00:00:00Z')/1000-20700+DAY;
 export function workSpec(job,t=now()){
  const day=job.date||job.day||dayNpt(t*1000);
+ if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)return null;
  switch(job.type){
   case'poem':return {id:'poem:'+day,priority:0,expires:dayEnd(day)+2*DAY,payload:{type:'poem',date:day}};
   case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?1:2,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
@@ -26,7 +27,7 @@ async function recover(env,t){
  // Only unsent work may release its own execution fence. Unknown dispatches are quarantined.
  const stale=(await env.DB.prepare("SELECT id,lease_token,phase,operation_key,run_id,expires_at,attempts,EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=newsroom_work.id) checkpoint FROM newsroom_work WHERE state='leased' AND lease_until<=?1 ORDER BY lease_until LIMIT 4").bind(t).all()).results;
  for(const w of stale){
-  const safe=w.phase==='before_dispatch',resumable=safe||Boolean(w.checkpoint),next=resumable?(w.expires_at>t?'waiting':'expired'):'uncertain';
+  const safe=w.phase==='before_dispatch',resumable=safe||Boolean(w.checkpoint),next=resumable?(w.expires_at<=t?'expired':w.attempts>=16?'failed':'waiting'):'uncertain';
   const guard="EXISTS(SELECT 1 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until<=?3)";
   const stmts=[];
   if(safe&&w.operation_key&&w.run_id)stmts.push(env.DB.prepare("DELETE FROM execution_fences WHERE operation_key=?4 AND run_id=?5 AND state='consumed_or_unknown' AND "+guard).bind(w.id,w.lease_token,t,w.operation_key,w.run_id));
@@ -37,7 +38,7 @@ async function recover(env,t){
 export async function pumpWork(env){
  const t=now();await recover(env,t);
  await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',updated_at=?1 WHERE id IN (SELECT id FROM newsroom_work WHERE state='waiting' AND expires_at<=?1 LIMIT 20)").bind(t).run();
- const token=crypto.randomUUID(),row=await env.DB.prepare("UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' AND due_at<=?3 AND expires_at>?3 ORDER BY priority,due_at,created_at LIMIT 1) RETURNING id,payload_json").bind(token,t+600,t).first();
+ const token=crypto.randomUUID(),row=await env.DB.prepare("UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY priority,due_at,created_at LIMIT 1) RETURNING id,payload_json").bind(token,t+600,t).first();
  if(!row)return false;
  // If queue send fails, the persistent lease is recovered by a later Cron tick.
  await env.JOBS.send({type:'durable_work',id:row.id,token});return true;
@@ -49,7 +50,7 @@ export async function bindFence(env,operationKey,runId){
 }
 export async function markDispatch(env){
  const w=env.__work;if(!w)return;
- const r=await env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3").bind(w.id,w.token,now()).run();
+ const r=await env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3 AND expires_at>?3").bind(w.id,w.token,now()).run();
  if(!r.meta?.changes)throw deferred('work_lease_lost');
 }
 export async function markRejected(env){
@@ -71,6 +72,7 @@ export async function isResumable(env){
 }
 export async function executeWork(env,message,consume){
  const w=await env.DB.prepare("SELECT * FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until>?3").bind(message.id,message.token,now()).first();if(!w)return;
+ if(w.expires_at<=now()){await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',lease_token=NULL,lease_until=NULL,updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,now()).run();return;}
  const checkpoint=await env.DB.prepare('SELECT payload_json FROM newsroom_checkpoints WHERE work_id=?1').bind(w.id).first();
  const scoped={...env,__work:{id:w.id,token:w.lease_token,checkpoint:checkpoint?JSON.parse(checkpoint.payload_json):null}};
  try{
