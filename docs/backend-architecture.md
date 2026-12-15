@@ -64,3 +64,14 @@ After exact route qualification, analysis agents may use at most three local, re
 
 ## Source health
 Feed sources have a separate health record. Consecutive fetch failures back off at 5 minutes, 15 minutes, 1 hour, then 6 hours; success resets the counter. Scheduled collection respects each source's `fetch_interval_min` and the health backoff. Republica's public feed returned HTTP 403 from the Cloudflare Worker and is therefore disabled rather than hammered repeatedly. Nepal News' first-party English `/feed` endpoint is enabled as the second source.
+
+
+## Nepali-content invariant
+Editorial content is Nepali-only regardless of whether the frontend shell is on `/ne` or `/en`. English remains an interface language, not a second publication language. Raw source titles/snippets may remain in their original language inside provenance tables, but public story APIs expose only `*_ne` editorial fields and a Nepali source display headline. Public agent-event responses omit raw metadata/error payloads that could leak English source text. Validators require Devanagari-dominant story, claim, poem and satire text.
+
+## Quota-first research enrichment
+AalochakBot now ports the useful SUTRA/Obscura separation between **discovery** and **evidence** without trying to run the native Obscura browser inside Cloudflare Workers. Before the one editorial model call, the host deterministically gathers bounded local coverage/history/source metadata and may perform one cached keyless Keenable discovery search. Search snippets are marked `discovery_only_not_evidence`; they cannot raise claim confidence or count as independent confirmation. Search is capped internally at 60 calls/hour and cached for 30 minutes. No paid search fallback exists.
+
+Non-Nepali discovery/source display text may use a cached MyMemory English→Nepali helper before publication. Anonymous translation is internally capped at 4,000 source characters/day (below the provider's public ceiling) and cached for 30 days. Translation failure never triggers a paid API or an extra LLM call; public source headlines fall back to the already-generated Nepali editorial headline. LibreTranslate was not selected for this path because its standard published language set does not currently include Nepali.
+
+The analysis path is deliberately **one model call maximum**: search/translation/local retrieval happen host-side first, then a single bounded Nepali JSON generation is requested. Model tool-calling stays disabled in production even though qualified routes retain tool capability for future controlled workflows.

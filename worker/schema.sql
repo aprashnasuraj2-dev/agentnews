@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS story_sources (
   article_id TEXT NOT NULL REFERENCES raw_articles(id) ON DELETE CASCADE,
   outlet_name TEXT NOT NULL,
   original_headline TEXT NOT NULL,
+  headline_ne TEXT,
   url TEXT NOT NULL,
   published_at INTEGER,
   content_hash TEXT NOT NULL,
@@ -293,3 +294,31 @@ INSERT OR IGNORE INTO sources
 (id,name,kind,feed_url,homepage_url,language,enabled,trust_level,fetch_interval_min)
 VALUES
 ('nepal-news-en','Nepal News','rss','https://english.nepalnews.com/feed','https://english.nepalnews.com','en',1,80,10);
+
+
+CREATE TABLE IF NOT EXISTS research_cache (
+  cache_key TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('search','translation')),
+  query TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_research_cache_expiry ON research_cache(kind,expires_at);
+CREATE TABLE IF NOT EXISTS external_quota_windows (
+  kind TEXT NOT NULL,
+  window_key TEXT NOT NULL,
+  units INTEGER NOT NULL DEFAULT 0,
+  requests INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(kind,window_key)
+);
+CREATE TABLE IF NOT EXISTS external_service_health (
+  service TEXT PRIMARY KEY,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER,
+  last_status INTEGER,
+  last_error TEXT,
+  last_success_at INTEGER
+);

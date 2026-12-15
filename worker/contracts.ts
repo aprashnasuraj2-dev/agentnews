@@ -3,6 +3,7 @@ export type Job =
   | {type:'ingest';sourceId?:string}
   | {type:'catalog_refresh'}
   | {type:'qualify_route';platform:string;model:string;checkTools?:boolean}
+  | {type:'research_probe';query?:string;translate?:string}
   | {type:'analyze';articleId:string}
   | {type:'poem';date?:string}
   | {type:'satire';storyId?:string}

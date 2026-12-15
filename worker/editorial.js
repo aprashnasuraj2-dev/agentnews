@@ -1,10 +1,13 @@
 /* eslint-disable */
 import {parseJsonObject} from './providers.js';
 import {runAgent} from './tool-runtime.js';
+import {buildResearchBundle} from './research-tools.js';
 
 const categories=new Set(['national','international','politics','tech','market','economy','employment','society','education','health','environment','tourism','sports','entertainment','opinion']);
 function pct(n){const x=Number(n);if(!Number.isFinite(x))return 0;return Math.max(0,Math.min(100,Math.round(x>0&&x<=1?x*100:x)))}
-function nepaliEnough(value){return typeof value==='string'&&value.length>=8&&/[\u0900-\u097f]/.test(value)}
+function nepaliEnough(value){
+  if(typeof value!=='string'||value.length<8)return false;const d=(value.match(/[\u0900-\u097f]/g)||[]).length,l=(value.match(/[A-Za-z]/g)||[]).length;return d>=5&&d>=Math.max(5,Math.ceil(l*.65));
+}
 export function validateStory(x){
   for(const k of ['headline_ne','summary_ne','analysis_ne','missing_ne','impact_ne'])if(!nepaliEnough(x?.[k]))throw new Error('invalid Nepali field '+k);
   if(!categories.has(x.category))x.category='national';x.confidence=pct(x.confidence);x.framing_score=pct(x.framing_score);
@@ -15,20 +18,13 @@ export function validatePoem(x){
   if(!nepaliEnough(x?.title_ne))throw new Error('invalid poem title');if(!Array.isArray(x?.lines_ne)||x.lines_ne.length<8||x.lines_ne.length>40||x.lines_ne.some(l=>l&&!/[\u0900-\u097f]/.test(l)))throw new Error('invalid poem lines');
   if(!nepaliEnough(x.inspiration_ne)||!nepaliEnough(x.poet_note_ne))throw new Error('invalid poem notes');if(!['loss','hope','migration','power','nature','justice','belonging'].includes(x.theme))x.theme='belonging';if(!['reflective','tender','solemn','resilient'].includes(x.mood))x.mood='reflective';return x;
 }
-function newsroomTools(env,article){
-  return [
-    {name:'related_coverage',description:'Read up to five bounded metadata/snippet records from other fetched articles in the same local coverage cluster. No web access and no writes.',parameters:{type:'object',properties:{},additionalProperties:false},execute:async()=>({items:(await env.DB.prepare("SELECT r.id,r.title,r.snippet,r.url,r.author,r.published_at,s.name outlet FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND r.id<>?2 ORDER BY r.published_at DESC LIMIT 5").bind(article.cluster_key,article.id).all()).results})},
-    {name:'headline_history',description:'Read bounded observed headline history for the current source article to detect title changes. No web access and no writes.',parameters:{type:'object',properties:{},additionalProperties:false},execute:async()=>({items:(await env.DB.prepare("SELECT title,seen_at FROM headline_history WHERE article_id=?1 ORDER BY seen_at DESC LIMIT 8").bind(article.id).all()).results})},
-    {name:'source_context',description:'Read bounded source registry metadata for outlets represented in this cluster, including configured trust level and feed identity. No article bodies, no web access and no writes.',parameters:{type:'object',properties:{},additionalProperties:false},execute:async()=>({items:(await env.DB.prepare("SELECT DISTINCT s.id,s.name,s.homepage_url,s.language,s.trust_level,s.last_fetched_at FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 ORDER BY s.trust_level DESC LIMIT 8").bind(article.cluster_key).all()).results})}
-  ];
-}
 export async function analyzeArticle(env,article,source){
-  const tools=env.AGENT_TOOLS_ENABLED==='true'?newsroomTools(env,article):[];
+  const evidence=await buildResearchBundle(env,article);
   const messages=[
-    {role:'system',content:'तपाईं आलोचकBot को सम्पादकीय विश्लेषक हुनुहुन्छ। उत्तर नेपाली देवनागरीमा JSON वस्तुका रूपमा मात्र दिनुहोस्। मूल समाचारको वाक्य नक्कल नगर्नुहोस्। तथ्य र व्याख्या छुट्याउनुहोस्। एउटै स्रोत भए confidence कम राख्नुहोस् र missing_ne मा स्वतन्त्र पुष्टि नपुगेको कुरा स्पष्ट लेख्नुहोस्। उपलब्ध नभएको तथ्य नबनाउनुहोस्। उपलब्ध newsroom tools आवश्यक परे मात्र प्रयोग गर्नुहोस्; tool परिणामहरू पनि स्रोत-सन्दर्भ हुन्, स्वतः प्रमाणित सत्य होइनन्। category: national, international, politics, tech, market, economy, employment, society, education, health, environment, tourism, sports, entertainment, opinion. Schema: {"headline_ne":"","summary_ne":"","analysis_ne":"","missing_ne":"","impact_ne":"","category":"","confidence":0,"framing_score":0,"claims":[{"text_ne":"","status":"supported|uncertain|disputed|opinion","explanation_ne":"","confidence":0}]}'},
-    {role:'user',content:JSON.stringify({outlet:source.name,title:article.title,snippet:article.snippet,url:article.url,published_at:article.published_at,notice:'यो RSS/source metadata हो; पूरा लेख होइन। उपलब्ध विवरणभन्दा बाहिर तथ्य नबनाउनुहोस्।'})}
+    {role:'system',content:'तपाईं आलोचकBot को सम्पादकीय विश्लेषक हुनुहुन्छ। सार्वजनिक सम्पादकीय सामग्री नेपाली देवनागरीमा मात्र लेख्नुहोस्। अंग्रेजी वाक्य नलेख्नुहोस्; सम्भव भएसम्म विदेशी नाम पनि देवनागरीमा लिप्यन्तरण गर्नुहोस्। उपलब्ध स्रोत metadata अंग्रेजीमा हुन सक्छ, तर तपाईंको सबै सम्पादकीय output नेपाली हुनुपर्छ। मूल समाचारको वाक्य नक्कल नगर्नुहोस्। तथ्य र व्याख्या छुट्याउनुहोस्। search discovery ले दाबी पुष्टि गर्दैन र confidence बढाउने प्रमाण मानिँदैन; त्यो केवल थप खोज/छुटेको सन्दर्भको संकेत हो। उपलब्ध नभएको तथ्य नबनाउनुहोस्। category: national, international, politics, tech, market, economy, employment, society, education, health, environment, tourism, sports, entertainment, opinion. Schema: {"headline_ne":"","summary_ne":"","analysis_ne":"","missing_ne":"","impact_ne":"","category":"","confidence":0,"framing_score":0,"claims":[{"text_ne":"","status":"supported|uncertain|disputed|opinion","explanation_ne":"","confidence":0}]}'},
+    {role:'user',content:JSON.stringify({source:{outlet:source.name,title:article.title,snippet:article.snippet,url:article.url,published_at:article.published_at},evidence,notice:'यो RSS/source metadata र discovery context हो; पूरा लेख होइन। public output नेपालीमा मात्र राख्नुहोस्।'})}
   ];
-  const r=await runAgent(env,{messages,tools,temperature:.18,maxTokens:1400,purpose:'analysis',limits:{maxModelCalls:3,maxToolCalls:3,maxTotalCalls:5,maxSteps:3,maxContextBytes:40_000,maxOutputChars:10_000,timeoutMs:65_000}});
+  const r=await runAgent(env,{messages,tools:[],temperature:.16,maxTokens:1100,purpose:'analysis',limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:48_000,maxOutputChars:9000,timeoutMs:55_000}});
   return {...validateStory(parseJsonObject(r.text)),_route:r.route,_receipt:r.receipt};
 }
 export async function createPoem(env,stories,date){
