@@ -2,7 +2,7 @@
 // Exact-route qualification. Two calls maximum, no retry and no fallback.
 // Derived from the bounded qualification pattern used in SUTRA VideoJ.
 
-import {exactRoute,admitRoute,settleRoute,failRoute,markRouteFailureUsage} from './control-plane.js';
+import {PROVIDERS,exactRoute,admitRoute,settleRoute,failRoute,markRouteFailureUsage} from './control-plane.js';
 
 import {googleEnabled,googleFreeModel,googleModelPriority,quotaDay} from './google-policy.js';
 import {claimInvocation,completeInvocation,markInvocationUnknown} from './receipts.js';
@@ -69,4 +69,24 @@ export async function qualifyGoogleBackup(env,{runId}={}){
   catch(e){await markInvocationUnknown(env,operationKey).catch(()=>{});return {status:'refused',reason:'qualification-failed',calls:1}}
  }
  return {status:'skipped',reason:'qualified-or-no-eligible-candidate',calls:0};
+}
+
+/* Keep the whole free-route pool healthy, not just Google. One probe per
+   existing catalog tick, prioritizing providers with no current chat route. */
+export async function maintainFreeRoutes(env,{runId}={}){
+ const t=Date.now(),day=new Date(t).toISOString().slice(0,10);
+ const rows=(await env.DB.prepare("SELECT m.platform,m.model_id,m.failure_count,m.verification_basis,q.status,q.expires_at,q.qualified_at FROM provider_models m LEFT JOIN provider_qualifications q ON q.platform=m.platform AND q.model_id=m.model_id WHERE m.enabled=1 AND m.free_eligible=1 AND m.platform<>'google' ORDER BY m.platform,m.failure_count,m.model_id LIMIT 250").all()).results;
+ const ready=new Set(rows.filter(x=>x.status==='passed'&&x.expires_at>t+36*3600000).map(x=>x.platform));
+ const allowed=new Set(['nvidia','groq','kilo','cerebras','openrouter','llm7']);
+ const candidates=rows.filter(x=>allowed.has(x.platform)&&(!PROVIDERS[x.platform].secret||typeof env[PROVIDERS[x.platform].secret]==='string')&&!(x.status==='passed'&&x.expires_at>t+36*3600000)&&!(x.status==='refused'&&x.qualified_at>t-24*3600000));
+ const rank=x=>(ready.has(x.platform)?100:0)+(['nvidia','groq','kilo','cerebras','openrouter','llm7'].indexOf(x.platform))*3+(x.verification_basis==='inference_verified'?-10:0)+(x.status==='passed'?-5:0)+Math.min(20,x.failure_count||0)+( /nemotron|qwen|llama|gpt-oss|auto\/free/i.test(x.model_id)?-2:0);
+ candidates.sort((a,b)=>rank(a)-rank(b));
+ for(const c of candidates.slice(0,12)){
+  if(!await exactRoute(env,c.platform,c.model_id))continue;
+  const operationKey='route-maintenance:'+c.platform+':'+c.model_id+':'+day;
+  if(!await claimInvocation(env,{operationKey,runId:runId||'maintenance_'+crypto.randomUUID(),version:'route-maintenance/1'}))continue;
+  try{const result=await qualifyExactRoute(env,{platform:c.platform,model:c.model_id,checkTools:false,force:true});await completeInvocation(env,operationKey);return result}
+  catch(e){await markInvocationUnknown(env,operationKey).catch(()=>{});return {status:'refused',reason:'maintenance-failed',calls:1}}
+ }
+ return {status:'skipped',reason:'qualified-or-no-free-candidate',calls:0};
 }
