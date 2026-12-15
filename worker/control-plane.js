@@ -21,7 +21,6 @@ export const PROVIDERS=Object.freeze({
 
 function nowMs(){return Date.now()}
 function nptMinute(ms=Date.now()){return new Date(ms+20_700_000).getUTCMinutes()}
-function utcDay(ms=Date.now()){return new Date(ms).toISOString().slice(0,10)}
 function finiteInt(v,min=0,max=Number.MAX_SAFE_INTEGER){const n=Number(v);return Number.isSafeInteger(n)&&n>=min&&n<=max?n:null}
 function asArray(v){return Array.isArray(v)?v:[]}
 function asText(v,max=500){return typeof v==='string'?v.slice(0,max):''}
@@ -157,7 +156,7 @@ export async function failRoute(env,route,lease,{status=599,response,errorText='
   const outcome=await governorCall(env,'/fail',{lease,status,retryAfterMs:retry,limitKind:learned?.kind||null,limitValue:learned?.limit||null});
   const now=nowMs();
   const writes=[];
-  if(learned){
+  if(learned?.limit){
     const column={rpm:'rpm_limit',rpd:'rpd_limit',tpm:'tpm_limit',tpd:'tpd_limit'}[learned.kind];
     if(column)writes.push(env.DB.prepare("UPDATE provider_models SET "+column+"=CASE WHEN "+column+" IS NULL OR "+column+">?3 THEN ?3 ELSE "+column+" END WHERE platform=?1 AND model_id=?2").bind(route.platform,route.model_id,learned.limit));
   }
@@ -239,7 +238,7 @@ export class RateGovernor{
       if(rpm&&m.requests.length+modelActive>=rpm)return Response.json({allowed:false,reason:'model-rpm'},{status:429});
       const minuteTokens=m.tokens.reduce((s,x)=>s+Number(x.n||0),0)+Object.values(state.leases).filter(l=>l.provider===provider&&l.model===model).reduce((s,l)=>s+Number(l.estimatedTokens||0),0);
       if(tpm&&minuteTokens+est>tpm)return Response.json({allowed:false,reason:'model-tpm'},{status:429});
-      if(rpd&&m.dayRequests+modelActive>=rpd)return Response.json({allowed:false,reason:'model-rpd'},{status:429});
+      if(rpd&&m.dayRequests+modelActive>=rpd-(provider==='google'&&!body.critical&&rpd>1?1:0))return Response.json({allowed:false,reason:'model-rpd'},{status:429});
       if(tpd&&m.dayTokens+Object.values(state.leases).filter(l=>l.provider===provider&&l.model===model).reduce((sum,l)=>sum+Number(l.estimatedTokens||0),0)+est>tpd)return Response.json({allowed:false,reason:'model-tpd'},{status:429});
       const lease='lease_'+crypto.randomUUID().replaceAll('-','');state.leases[lease]={provider,model,createdAt:now,estimatedTokens:est};await this.save(state);
       return Response.json({allowed:true,lease},{status:200});
@@ -261,7 +260,7 @@ export class RateGovernor{
       else if(status===402){duration=DAY;source='credit';reason='credit'}
       else if(status===403){duration=DAY;source='tier';reason='tier';if(l.provider==='google')target='provider'}
       else if(status===404){duration=6*HOUR;reason='model-route'}
-      else if(status===429){duration=l.provider==='google'&&['rpd','tpd'].includes(body.limitKind)?Math.max(retry,nextGoogleReset(now)-now):retry||90_000;source=retry?'authoritative':'heuristic';reason=body.limitKind?String(body.limitKind):'rate-limit';if(!retry&&m.hits.length>=3)duration=Math.min(10*MINUTE,2*MINUTE*Math.pow(2,Math.min(2,m.hits.length-3)))}
+      else if(status===429){duration=l.provider==='google'&&['rpd','tpd'].includes(body.limitKind)?Math.max(retry,nextGoogleReset(now)-now):retry||90_000;source=retry||(l.provider==='google'&&['rpd','tpd'].includes(body.limitKind))?'authoritative':'heuristic';reason=body.limitKind?String(body.limitKind):'rate-limit';if(!retry&&m.hits.length>=3&&!(l.provider==='google'&&['rpd','tpd'].includes(body.limitKind)))duration=Math.min(10*MINUTE,2*MINUTE*Math.pow(2,Math.min(2,m.hits.length-3)))}
       else if(status>=500||status===0||status===599){duration=90_000;reason='provider-transient';target='provider'}
       const cooldown=duration?{until:now+duration,source,reason}:null;if(cooldown){if(target==='provider')p.cooldown=cooldown;else m.cooldown=cooldown}
       await this.save(state);return Response.json({ok:true,cooldownUntil:cooldown?.until||null,source,reason,hitCount:m.hits.length},{status:200});
