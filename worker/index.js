@@ -103,11 +103,11 @@ async function ingestSource(env,source,runId){
     const old=await env.DB.prepare('SELECT id,title,content_hash FROM raw_articles WHERE url=?1').bind(canonical).first();
     if(old){if(old.title!==item.title)await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(old.id,item.title,fetched).run();continue}
     const match=bestTitleCluster(item.title,recent),independent=match&&independenceKey(source.id,item.author)!==independenceKey(match.row.source_id,match.row.author);
-    const key=match?.row?.cluster_key||titleKey(item.title),status=independent?'queued':'new';
+    const key=match?.row?.cluster_key||titleKey(item.title),candidate=queued<1&&(independent||(!match&&Boolean(item.snippet?.trim()))),status=candidate?'queued':'new';
     await env.DB.prepare(`INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key)
       VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,status,key).run();
     await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(id,item.title,fetched).run();
-    inserted++;if(match)matched++;if(independent){queued++;await enqueue(env,{type:'analyze',articleId:id},Math.min((queued-1)*15,120))}
+    inserted++;if(match)matched++;if(candidate){queued++;await enqueue(env,{type:'analyze',articleId:id});const admitted=await env.DB.prepare("SELECT 1 ok FROM newsroom_work WHERE id=?1 AND state IN ('waiting','leased')").bind('analysis:'+id).first();if(!admitted)await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(id).run()}
   }
   await env.DB.prepare('UPDATE sources SET last_fetched_at=?2,etag=?3,last_modified=?4 WHERE id=?1').bind(source.id,nowSec(),res.headers.get('etag'),res.headers.get('last-modified')).run();
   await recordSourceSuccess(env,source.id);
@@ -124,26 +124,26 @@ async function handleIngest(env,job){
 async function handleAnalyze(env,job){
   const runId=await startRun(env,'analyze','queue',job);let operationKey=null;
   try{
-    const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||article.status==='analyzed'){await finishRun(env,runId,'skipped');return}
+    const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||['analyzed','ignored','error'].includes(article.status)){await finishRun(env,runId,'skipped');return}
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');if(!source.enabled||!inSourceDesk(source,{title:article.title,url:article.url})){await finishRun(env,runId,'skipped',{error:'outside_active_news_desk'});return;}
     const related=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key,source.language).all()).results;
-    const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size||1;
-    if(sourceCount<2){if(env.__work)throw deferred('waiting_for_independent_sources',7200);await finishRun(env,runId,'skipped',{error:'waiting for independent coverage'});return}
+    const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size;
+    if(!sourceCount){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'no source evidence'});return}
     operationKey='analysis-cluster:'+await sha256(article.cluster_key);
-    if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await finishRun(env,runId,'skipped',{error:'cluster already dispatched'});return}
+    if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'cluster already dispatched'});return}
     await event(env,runId,'सङ्कलक','context','स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
     await event(env,runId,'लेखक','write','एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।',{articleId:article.id});
     const x=await analyzeArticle(env,article,source);
     if(sourceDesk(source)==='tech')x.category='tech';else if(sourceDesk(source)==='international'&&!['tech','market','economy','health','environment','sports','entertainment'].includes(x.category))x.category='international';
     await event(env,runId,'विश्लेषक','analyze','कारण, संयन्त्र, छुटेको सन्दर्भ र नेपालका लागि अर्थ संरचित गरियो।',{confidence:x.confidence});
     const editorialIssues=[];
-    const prose=[x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.simple_ne].join('\n');
-    if(/बुलाएर|बुलाइएको|दिसम्बर|काल्पनिक उदाहरण|संविधानको अनुच्छेद|प्रतिनिधिसभा सत्र|दलहरूले[^।\n]{0,100}चाहनुभएको/u.test(prose))editorialIssues.push('language_or_hypothetical');
     const evidenceIds=new Set(related.map(r=>r.id));
-    const supported=x.claims.filter(c=>c.status==='supported');
-    if(!supported.length||supported.some(c=>!Array.isArray(c.evidence_ids)||!c.evidence_ids.length||c.evidence_ids.some(id=>!evidenceIds.has(id))))editorialIssues.push('missing_claim_provenance');
-    const publishable=sourceCount>=2&&x.confidence>=60&&editorialIssues.length===0,status=publishable?'published':'review';
+    for(const c of x.claims){c.evidence_ids=(Array.isArray(c.evidence_ids)?c.evidence_ids:[]).filter(id=>evidenceIds.has(id));if(c.status==='supported'&&!c.evidence_ids.length)c.status='uncertain'}
+    const supported=x.claims.filter(c=>c.status==='supported'&&c.evidence_ids.length);
+    const publishable=x.editorial_action!=='discard'&&supported.length>0,status='published';
+    if(!publishable){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await completeInvocation(env,operationKey);await finishRun(env,runId,'skipped',{error:'editorial_discard_or_no_grounded_claim',provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});return;}
+    if(sourceCount===1){x.summary_ne=related[0].outlet+'को समाचारअनुसार, '+x.summary_ne;x.missing_ne='यस विषयमा अर्को स्वतन्त्र स्रोतबाट पुष्टि हुन बाँकी छ। '+x.missing_ne;}
     const base=await sha256(article.id+'\n'+x.headline_ne),id='story_'+base.slice(0,20),slug=safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec(),published=publishable?ts:null;
     await env.DB.prepare(`INSERT OR IGNORE INTO stories(id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,status,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model,is_demo)
       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,0)`).bind(id,slug,x.headline_ne,x.summary_ne,x.analysis_ne,x.missing_ne,x.impact_ne,x.simple_ne,JSON.stringify(x.entities_ne),x.category,'review',x.confidence,x.framing_score,sourceCount,null,ts,AGENT_VERSION,x._route.provider,x._route.model).run();
@@ -151,7 +151,7 @@ async function handleAnalyze(env,job){
     for(const claim of x.claims){const cid=uid('claim'); const evidence=related.filter(r=>claim.evidence_ids?.includes(r.id));await env.DB.prepare(`INSERT INTO claims(id,story_id,text_ne,status,explanation_ne,evidence_json,confidence) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(cid,id,claim.text_ne,claim.status==='supported'&&!evidence.length?'uncertain':claim.status,claim.explanation_ne,JSON.stringify(evidence.slice(0,4).map(r=>({article_id:r.id,url:r.url}))),claim.confidence).run()}
     await env.DB.prepare('INSERT OR IGNORE INTO story_versions(story_id,version,payload_json,reason,created_at,provider,model) VALUES(?1,1,?2,?3,?4,?5,?6)').bind(id,JSON.stringify({...x,_route:undefined,_receipt:undefined}),publishable?'initial agent publication':'initial agent review draft',ts,x._route.provider,x._route.model).run();
     await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE id=?1").bind(article.id).run();
-    await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'स्वतन्त्र दोस्रो स्रोत नपुगेकाले सामग्री स्वतः प्रकाशित गरिएको छैन।',{sourceCount,confidence:x.confidence});
+    await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'एक स्रोतको समाचार; स्वतन्त्र पुष्टि बाँकी रहेको खुलाइएको छ।',{sourceCount,confidence:x.confidence});
     await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
     await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'सम्पादकीय परीक्षण पूरा नभएकाले सामग्री समीक्षाका लागि रोकियो।',{storyId:id,editorialIssues});
     await env.DB.prepare('UPDATE agent_runs SET story_id=?2,artifact_id=?2 WHERE id=?1').bind(runId,id).run();
@@ -229,7 +229,7 @@ async function handleTick(env,job){
   if(h===18&&m===25){await enqueue(env,{type:'satire'});const day=nptDate(job.scheduledAt||Date.now());await enqueue(env,{type:'accountability',kind:'prediction',day});await enqueue(env,{type:'accountability',kind:'debate',day},30);await enqueue(env,{type:'forgotten_check',day},60);}
   if(h===20&&m===30)await enqueue(env,{type:'cleanup'});
   // Repair missed daily scheduling after downtime without a separate Cron or duplicate slots.
-  if(m===0){const day=nptDate(job.scheduledAt||Date.now());for(const body of [{type:'poem',date:day},{type:'accountability',kind:'prediction',day},{type:'accountability',kind:'debate',day},{type:'forgotten_check',day},{type:'satire',day}])await enqueue(env,body);const backlog=(await env.DB.prepare("SELECT id FROM raw_articles WHERE status='queued' AND fetched_at>=?1 ORDER BY fetched_at DESC LIMIT 3").bind(nowSec()-7*86400).all()).results;for(const article of backlog)await enqueue(env,{type:'analyze',articleId:article.id});}
+  if(m===0){await env.DB.prepare("UPDATE stories SET status='rejected' WHERE status IN ('draft','review') AND updated_at<?1").bind(nowSec()-86400).run();await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE status='queued' AND fetched_at<?1").bind(nowSec()-86400).run();const day=nptDate(job.scheduledAt||Date.now());for(const body of [{type:'poem',date:day},{type:'accountability',kind:'prediction',day},{type:'accountability',kind:'debate',day},{type:'forgotten_check',day},{type:'satire',day}])await enqueue(env,body);const backlog=(await env.DB.prepare("SELECT id FROM raw_articles WHERE status='queued' AND fetched_at>=?1 ORDER BY fetched_at DESC LIMIT 3").bind(nowSec()-86400).all()).results;for(const article of backlog)await enqueue(env,{type:'analyze',articleId:article.id});}
   await pumpWork(env);
 }
 async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
