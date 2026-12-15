@@ -18,7 +18,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "framer-motion": "12.23.24",
-    "recharts": "2.15.4"
+    "recharts": "2.15.4",
+    "nepali-date-converter": "3.4.2"
   },
   "devDependencies": {
     "@types/node": "22.15.3",
