@@ -45,6 +45,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser and accessibility tests
         run: npm run test:e2e
+      - name: Static Pages build
+        run: npm run build:pages
       - name: Dependency audit
         if: ${{ always() && hashFiles('package-lock.json') != '' }}
         run: npm audit --audit-level=high

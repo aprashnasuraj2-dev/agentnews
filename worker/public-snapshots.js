@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Publication snapshots: write once during publication, read many times without touching D1.
 // KV is the current public snapshot store. R2 can replace/augment it when the account enables R2.
 

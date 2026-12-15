@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Durable duplicate-dispatch fence + hash-linked execution receipts.
 // Receipts deliberately exclude prompts, generated prose and credentials.
 import {bindFence} from './durable-work.js';

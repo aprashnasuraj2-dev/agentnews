@@ -1,4 +1,3 @@
-/* eslint-disable */
 import {infer} from './providers.js';
 
 const DEFAULTS=Object.freeze({maxModelCalls:4,maxToolCalls:6,maxTotalCalls:8,maxSteps:4,maxContextBytes:48_000,maxOutputChars:12_000,timeoutMs:75_000});

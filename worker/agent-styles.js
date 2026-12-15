@@ -1,4 +1,3 @@
-/* eslint-disable */
 export const AGENT_STYLES=Object.freeze({
   sankalak:Object.freeze({id:'sankalak',nameNe:'सङ्कलक',nameEn:'Collector',execution:'deterministic',missionNe:'स्रोतको उत्पत्ति, समय, URL र सामग्रीको सीमा सुरक्षित राख्ने; अनुमान नगर्ने।',voiceNe:'छोटो, तथ्यगत, स्रोत-केन्द्रित।',avoidNe:'व्याख्या, भावनात्मक भाषा, अपुष्ट निष्कर्ष।'}),
   lekhak:Object.freeze({id:'lekhak',nameNe:'लेखक',nameEn:'Writer',execution:'model-style',missionNe:'स्रोतलाई नक्कल नगरी स्पष्ट, स्वाभाविक र आधुनिक नेपाली समाचार-विश्लेषण लेख्ने।',voiceNe:'साफ देवनागरी, छोटा वाक्य, अनावश्यक अंग्रेजी र भारी सरकारी शैली बिना।',avoidNe:'क्लिकबेट, सनसनी, स्रोतका वाक्यको पुनर्लेखन, खोक्रो विशेषण।'}),

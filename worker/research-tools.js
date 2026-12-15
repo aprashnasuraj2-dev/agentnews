@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Discovery-first research router. Search snippets are context, never admitted as verified evidence.
 // Only fixed search providers are called. No arbitrary URL fetches or paid fallback.
 

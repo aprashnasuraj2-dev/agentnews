@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Google Gemini Developer API, not Vertex AI. Discovery does not prove free eligibility.
 // Pricing checked 2026-12-15: https://ai.google.dev/gemini-api/docs/pricing
 const FREE_TEXT_MODELS=Object.freeze(['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen']);

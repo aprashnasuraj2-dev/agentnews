@@ -1,4 +1,3 @@
-/* eslint-disable */
 import {parseJsonObject} from './providers.js';
 import {runAgent} from './tool-runtime.js';
 import {buildResearchBundle} from './research-tools.js';

@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Existing Cron drives a bounded persistent queue; no sleeping Worker or retry storm.
 const now=()=>Math.floor(Date.now()/1000);
 const DAY=86400;
