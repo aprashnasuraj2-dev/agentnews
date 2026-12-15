@@ -21,7 +21,7 @@ function escapeJsonStringControls(raw){
  for(const ch of raw){
   if(inside){
    if(escaped){out+=ch;escaped=false;continue}
-   if(ch==='\\\\'){out+=ch;escaped=true;continue}
+   if(ch==='\\'){out+=ch;escaped=true;continue}
    if(ch==='"'){out+=ch;inside=false;continue}
    if(ch==='\n'){out+='\\n';continue}
    if(ch==='\r'){out+='\\r';continue}
