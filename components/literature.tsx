@@ -16,7 +16,6 @@ import styles from './literature.module.css';
 const serverDay='2026-12-15';
 const subscribeLocation=(notify:()=>void)=>{window.addEventListener('popstate',notify);return()=>window.removeEventListener('popstate',notify)};
 const subscribeClock=(notify:()=>void)=>{const timer=setInterval(notify,1000);return()=>clearInterval(timer)};
-const currentSecond=()=>Math.floor(Date.now()/1000)*1000;
 const currentDay=()=>kathmanduPoemDate();
 const emptyPoem=(p:Poem|null)=>p===null;
 const emptyPage=()=>false;
