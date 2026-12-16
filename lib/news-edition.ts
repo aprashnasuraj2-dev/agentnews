@@ -26,6 +26,7 @@ export function classifyStoryDesk(raw:string,headline:string,recordedScope?:stri
   return {category,scope};
 }
 
+export const HOMEPAGE_LEAD_MAX_AGE_MS=2*60*60*1000;
 const clock=(s:Story)=>Date.parse(s.date);
 const headlineKey=(s:Story)=>s.headline.ne.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').toLowerCase().trim();
 export function geographicLane(s:Story):'nepal'|'world'|null{
@@ -52,7 +53,7 @@ export function newspaperFrontPage(items:Story[],now=Date.now()){
   const recent=chronological.filter(s=>clock(s)>=now-72*3600e3&&clock(s)<=now+5*60e3);
   const coverage=(scope:'nepal'|'world')=>recent.filter(s=>s.category!=='opinion'&&geographicLane(s)===scope);
   const findLead=(scope:'nepal'|'world')=>{
-    const eligible=coverage(scope);
+    const eligible=coverage(scope).filter(s=>clock(s)>=now-HOMEPAGE_LEAD_MAX_AGE_MS&&clock(s)<=now);
     const newest=eligible[0]?clock(eligible[0]):now;
     const lead=eligible.slice().sort((a,b)=>leadScore(b,newest)-leadScore(a,newest)||byRecency(a,b)).find(s=>!used(s));
     return lead?claim(lead):null;
