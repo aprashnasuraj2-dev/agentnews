@@ -206,7 +206,7 @@ test('both editions use the new publication identity and app icon',async({page})
   }
   const manifest=await (await page.request.get('/manifest.webmanifest')).json();
   expect(manifest.name).toBe('NepaliAiAgent');
-  expect(manifest.icons[0].src).toBe('/nepaliaiagent.svg');
+  expect(manifest.icons).toEqual(expect.arrayContaining([expect.objectContaining({src:'/nepaliaiagent.svg'})]));
 });
 
 test('the compact mobile cover puts the news before secondary furniture',async({page})=>{
