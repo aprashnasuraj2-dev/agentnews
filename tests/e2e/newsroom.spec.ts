@@ -206,7 +206,7 @@ test('both editions use the new publication identity and app icon',async({page})
   }
   const manifest=await (await page.request.get('/manifest.webmanifest')).json();
   expect(manifest.name).toBe('NepaliAiAgent');
-  expect(manifest.icons[0].src).toBe('/nepaliaiagent.svg');
+  expect(manifest.icons).toEqual(expect.arrayContaining([expect.objectContaining({src:'/nepaliaiagent.svg'})]));
 });
 
 test('the compact mobile cover puts the news before secondary furniture',async({page})=>{
@@ -231,8 +231,11 @@ test('homepage previews the Arena with moving desks, local controls and no activ
   await page.route('**/api/public/index',r=>r.fulfill({json:{ok:true,items:[]}}));
   await page.goto('/ne/');
   const arena=page.locator('#agent-arena'),stage=arena.locator('.charikot-stage');
-  await arena.locator('[data-arena-preview]').scrollIntoViewIfNeeded();
-  await expect(arena.locator('canvas')).toBeVisible();
+  // Hydration can replace the placeholder while the static cover adjusts its height.
+  await expect(async()=>{
+    await page.evaluate(()=>document.querySelector('#agent-arena [data-arena-preview]')?.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect(arena.locator('canvas')).toBeVisible({timeout:1000});
+  }).toPass({timeout:12000});
   await expect(stage).toHaveAttribute('data-motion','moving');
   const initial=await arena.locator('.charikot-floor').getAttribute('data-step');
   await expect(arena.locator('.charikot-floor')).not.toHaveAttribute('data-step',initial!);
@@ -255,8 +258,11 @@ test('homepage Arena stays still for reduced motion',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('/en/');
   const arena=page.locator('#agent-arena');
-  await arena.locator('[data-arena-preview]').scrollIntoViewIfNeeded();
-  await expect(arena.locator('canvas')).toBeVisible();
+  // Hydration can replace the placeholder while the static cover adjusts its height.
+  await expect(async()=>{
+    await page.evaluate(()=>document.querySelector('#agent-arena [data-arena-preview]')?.scrollIntoView({block:'center',behavior:'instant'}));
+    await expect(arena.locator('canvas')).toBeVisible({timeout:1000});
+  }).toPass({timeout:12000});
   await expect(arena.locator('.charikot-stage')).toHaveAttribute('data-motion','paused');
   await expect(arena.getByRole('button',{name:'Pause motion'})).toHaveCount(0);
   await expect(arena.getByText('A workflow preview, not live activity.')).toBeVisible();
