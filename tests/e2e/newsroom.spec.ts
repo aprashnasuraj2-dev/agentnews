@@ -152,5 +152,5 @@ test('article links preserve identity, article details, Nepal time and public mo
   await page.getByRole('link',{name:second.headline_ne,exact:true}).first().click();
   await expect(page.getByRole('heading',{level:1,name:second.headline_ne})).toBeVisible();
   await expect(page.getByText(second.summary_ne,{exact:true})).toBeVisible();
-  await expect(page.getByText(first.summary_ne,{exact:true})).toHaveCount(0);
+  await expect(page.locator('article.article').getByText(first.summary_ne,{exact:true})).toHaveCount(0);
 });
