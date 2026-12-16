@@ -7,7 +7,6 @@ import {useEdition} from './preferences';
 import {newspaperFrontPage} from '@/lib/news-edition';
 import {socialImagePath} from '@/lib/social-preview.js';
 import {formatNepalPublication} from '@/lib/article-meta';
-import {BRAND_NAME} from '@/lib/brand.js';
 import {PoemHome} from './literature';
 import {AbstractShelf} from './abstract-articles';
 import {ResourceView,useResource} from './resource';
@@ -42,19 +41,24 @@ function HeadlineList({items}:{items:Story[]}){
 }
 function Lead({story,first=false}:{story:Story;first?:boolean}){
   const {t:tr}=useEdition();
+  const outlet=story.sources[0]?.outletName;
   return <article data-story={story.id} className={styles.lead}>
-    <div className={styles.leadArt}><Image src={socialImagePath(story)} width={1200} height={630} alt={tr(t('सांकेतिक सम्पादकीय चित्र','Symbolic editorial illustration'))} sizes="(max-width: 690px) 92vw, 45vw" loading={first?'eager':'lazy'}/></div>
-    <p className={styles.leadMeta}>{tr(labels[story.category])} <span aria-hidden="true">·</span> {story.scope==='cross-border'&&<>{tr(t('नेपाल–विश्व','Nepal–world'))} <span aria-hidden="true">·</span> </>}<StoryDate story={story}/></p>
+    <p className={styles.leadKicker}>{tr(labels[story.category])}{story.scope==='cross-border'?' · '+tr(t('नेपाल–विश्व','Nepal–world')):''}</p>
     <h3><StoryHeadline story={story}/></h3>
     <p className={styles.leadSummary} lang="ne">{story.summary.ne}</p>
+    <p className={styles.leadMeta}>{outlet&&<span>{outlet}</span>}{outlet&&<span aria-hidden="true">·</span>}<StoryDate story={story}/></p>
+    <figure className={styles.leadArt}>
+      <Image src={socialImagePath(story)} width={1200} height={630} alt="" sizes="(max-width: 690px) 30vw, 50vw" loading={first?'eager':'lazy'}/>
+      <figcaption>{tr(t('सम्पादकीय चित्र','Editorial illustration'))}</figcaption>
+    </figure>
   </article>;
 }
-function DeskShelf({category,stories,state}:{category:Category;stories:Story[];state:string}){
+function DeskShelf({category,stories,state,available}:{category:Category;stories:Story[];state:string;available:number}){
   const {lang,t:tr}=useEdition();
   const [lead,...others]=stories;
   return <section id={'desk-'+category} data-desk={category} className={styles.shelf} aria-labelledby={'desk-title-'+category}>
     <header className={styles.shelfHeader}><h3 id={'desk-title-'+category}>{tr(labels[category])}</h3><Link href={route(lang,deskRoute(category))} aria-label={tr(t(labels[category].ne+'का थप समाचार','More from '+labels[category].en))}>{tr(t('थप','More'))} <span aria-hidden="true">→</span></Link></header>
-    {lead?<article data-story={lead.id} className={styles.shelfLead}><h4><StoryHeadline story={lead}/></h4><p lang="ne">{lead.summary.ne}</p><StoryDate story={lead}/></article>:<p className={styles.empty}>{tr(state==='loading'?t('प्रकाशित खबर खुल्दैछ…','Loading published stories…'):t('यस शीर्षकमा देखाउन अर्को प्रकाशित खबर छैन।','No additional published story to show here.'))}</p>}
+    {lead?<article data-story={lead.id} className={styles.shelfLead}><h4><StoryHeadline story={lead}/></h4><p lang="ne">{lead.summary.ne}</p><StoryDate story={lead}/></article>:<p className={styles.empty}>{tr(state==='loading'?t('प्रकाशित खबर खुल्दैछ…','Loading published stories…'):state==='error'?t('अहिले खबर खुल्न सकेन।','Stories couldn’t load right now.'):available>0?t('यस विषयका खबर माथि समेटिएका छन्। थपका लागि विषयको पृष्ठ खोल्नुहोस्।','Coverage from this desk is already shown above. Open the desk for more.'):t('यस संस्करणमा यस विषयको नयाँ खबर छैन।','There is no new story for this desk in this edition.'))}</p>}
     {others.length>0&&<HeadlineList items={others}/>}
   </section>;
 }
@@ -65,11 +69,11 @@ export function Home(){
   const {state,retry}=useResource(load,()=>false);
   const page=state.status==='success'||state.status==='offline'?state.data:undefined;
   const edition=newspaperFrontPage(page?.items??[]);
+  const counts=new Map<string,number>();for(const s of page?.items??[])counts.set(s.category,(counts.get(s.category)||0)+1);
   return <div className={styles.home}>
     <header className={styles.edition}>
-      <p className={styles.kicker}>{BRAND_NAME}</p>
-      <h1>{tr(t('समाचार र विश्लेषण','News and analysis'))}</h1>
-      <p>{tr(t('नेपाल र विश्वका खबर। स्रोत प्रस्ट, विश्लेषण अलग।','News from Nepal and the world. Sources clear, analysis distinct.'))}</p>
+      <div className={styles.issue}><span className={styles.kicker}>{tr(t('मुखपृष्ठ','Front page'))}</span><h1>{tr(t('समाचार र विश्लेषण','News and analysis'))}</h1></div>
+      <p>{tr(t('मूल स्रोत · छुट्टै एआई विश्लेषण','Original sources · AI analysis separately labeled'))}</p>
     </header>
     {!page&&<ResourceView state={state} retry={retry}>{()=>null}</ResourceView>}
     {page&&!edition.hasStories&&<div className="resource-state" role="status">{tr(t('अहिले प्रकाशित समाचार उपलब्ध छैनन्।','No published stories are available yet.'))}</div>}
@@ -78,7 +82,7 @@ export function Home(){
       {edition.editions.map(({scope,lead,latest})=><section key={scope} className={styles.editionColumn} aria-labelledby={'edition-'+scope} data-edition={scope}>
         <header><h2 id={'edition-'+scope}>{tr(scopeLabels[scope])}</h2><Link href={route(lang,'search')+'?edition='+scope} aria-label={tr(t(scopeLabels[scope].ne+'का थप खबर','More news from '+scopeLabels[scope].en))}>{tr(t('थप खबर','More news'))} <span aria-hidden="true">→</span></Link></header>
         {lead?<Lead story={lead} first={scope==='nepal'}/>:<p className={styles.empty}>{tr(state.status==='loading'?t('मुख्य खबर खुल्दैछ…','Loading the lead story…'):t('यस खण्डका लागि हालैको मुख्य खबर उपलब्ध छैन।','No recent lead is available in this edition.'))}</p>}
-        {latest.length>0&&<><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></>}
+        {latest.length>0&&<div className={styles.wire}><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></div>}
       </section>)}
     </div>
     {edition.other.length>0&&<section className={styles.other} aria-labelledby="edition-other"><h2 id="edition-other">{tr(t('थप खबर','Other headlines'))}</h2><HeadlineList items={edition.other}/></section>}
@@ -92,9 +96,9 @@ export function Home(){
     </section>
     <AbstractShelf/>
     <section className={styles.section} aria-labelledby="browse-edition-heading">
-      <h2 id="browse-edition-heading">{tr(t('समाचारका विषय','News desks'))}</h2>
+      <header className={styles.deskTitle}><p className={styles.kicker}>{tr(t('डेस्कबाट','From the desks'))}</p><h2 id="browse-edition-heading">{tr(t('समाचारका विषय','News desks'))}</h2></header>
       <ul className={styles.topics}>{edition.desks.map(({category})=><li key={category}><a href={'#desk-'+category}>{tr(labels[category])}</a></li>)}</ul>
-      <div className={styles.shelfGrid}>{edition.desks.map(d=><DeskShelf key={d.category} {...d} state={state.status}/>)}</div>
+      <div className={styles.shelfGrid}>{edition.desks.map(d=><DeskShelf key={d.category} {...d} state={state.status} available={counts.get(d.category)||0}/>)}</div>
     </section>
     <section className={styles.room} aria-labelledby="edition-newsroom-door"><div><p className={styles.kicker}>{tr(t('खबरभित्रको काम','Behind the news'))}</p><h2 id="edition-newsroom-door">{tr(ui.arena)}</h2><p>{tr(t('प्रकाशित खबरमा स्रोत सङ्कलनदेखि सम्पादनसम्मको काम हेर्नुहोस्।','See how a published story moves from sources to editing.'))}</p></div><Link className="outline" href={route(lang,'arena')}>{tr(t('समाचारकक्ष खोल्नुहोस्','Open the newsroom'))} <span aria-hidden="true">→</span></Link></section>
     <section className={styles.section} aria-labelledby="explore-edition-heading">

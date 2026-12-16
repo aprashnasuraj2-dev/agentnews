@@ -7,14 +7,20 @@ const worldPlaces=/युक्रेन|जेलेन्स्की|रु�
 
 const wholePlace=(pattern:RegExp)=>new RegExp('(?:^|[^\\p{L}\\p{M}\\p{N}])(?:'+pattern.source+')(?:हरूले|हरूसँग|हरूमा|हरूका|हरूको|हरू|बाट|माथि|तर्फ|बीच|सँगै|सँग|सम्म|भरि|लाई|देखि|ले|मै|मा|का|को|की)?(?![\\p{L}\\p{M}\\p{N}])','iu');
 const nePlace=wholePlace(nepaliPlaces),worldPlace=wholePlace(worldPlaces);
+const neContext=wholePlace(/(?:काठमाडौँ|काठमाडौं|काठमाण्डौ|सिंहदरबार|शीतलनिवास|बालुवाटार)(?:स्थित)?|नेपालको संविधान|नेपाल सरकार|नेपाल राष्ट्र बैंक|सङ्घीय संसद सचिवालय|संघीय संसद् सचिवालय/u);
 
-export function classifyStoryDesk(raw:string,headline:string,recordedScope?:string):{category:StoryCategory;scope:StoryScope}{
+export function classifyStoryDesk(raw:string,headline:string,recordedScope?:string,reportedSummary?:string):{category:StoryCategory;scope:StoryScope}{
   const line=headline.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu,' ');
   const ne=nePlace.test(line),world=worldPlace.test(line);
+  // Some legacy headlines omit the country even when the public reporting names
+  // a specific place or institution. Do not infer scope from a publisher's
+  // domain, 'BBC Nepali', or the article's language.
+  const context=raw==='politics'&&!ne&&!world?reportedSummary?.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu,' '):undefined;
+  const contextScope=context&&neContext.test(context)?(worldPlace.test(context)?'cross-border':'nepal'):'unclassified';
   const supported=['nepal','world','cross-border','unclassified'] as const;
   const scope=supported.includes(recordedScope as StoryScope)?recordedScope as StoryScope:
     ne&&world?'cross-border':raw==='national'?'nepal':raw==='international'?'world':
-    ne?'nepal':world?'world':'unclassified';
+    ne?'nepal':world?'world':contextScope;
   const category=raw==='politics'?(scope==='nepal'?'national':scope==='world'?'international':'politics'):
     categories.includes(raw as Category)?raw as Category:'other';
   return {category,scope};
