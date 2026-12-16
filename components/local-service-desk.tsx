@@ -7,8 +7,8 @@ import {text as pair} from '@/lib/types';
 
 const officials=[
  {label:pair('जिल्ला प्रशासन कार्यालय, दोलखा','District Administration Office, Dolakha'),note:pair('कार्यालयका पछिल्ला सूचना र सेवा विवरण','Latest district notices and service information'),url:'https://daodolakha.moha.gov.np/en/latest'},
- {label:pair('भीमेश्वर नगरपालिकाका आपत्कालीन सम्पर्क','Bhimeshwor Municipality emergency directory'),note:pair('चरिकोट आसपासका आधिकारिक सम्पर्क नम्बर','Official emergency contacts for the Charikot area'),url:'https://bhimeshwormun.gov.np/en/emergency-numbers'},
- {label:pair('जिरी नगरपालिका','Jiri Municipality'),note:pair('स्थानीय सेवा, वडा र सूचनाको आधिकारिक वेबसाइट','Official site for municipal and ward services and notices'),url:'https://jirimun.gov.np/en'},
+ {label:pair('सडक डिभिजन, चरिकोट','Road Division, Charikot'),note:pair('सडकसम्बन्धी आधिकारिक सूचना र डिभिजनको सम्पर्क','Official road notices and division contact details'),url:'https://www.dor.gov.np/charikot'},
+ {label:pair('विद्युत् प्राधिकरण, दोलखा वितरण केन्द्र','NEA Dolakha Distribution Center'),note:pair('विद्युत् सेवा र वितरण केन्द्रको आधिकारिक सम्पर्क','Official electricity service and distribution office contacts'),url:'https://bagmati.nea.org.np/en/dcs-contacts/371'},
 ];
 export function LocalServiceDesk(){
  const {t,lang}=useEdition();

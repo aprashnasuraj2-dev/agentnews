@@ -15,6 +15,7 @@ function origin(row){
 function tokens(value){return String(value||'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[]}
 function likelySyndication(a,b){
  const x=tokens(a.snippet).slice(0,210),y=tokens(b.snippet).slice(0,210);
+ if(x.length>=5&&x.join(' ')===y.join(' '))return true;
  if(x.length<12||y.length<12)return false;
  const grams=t=>new Set(t.slice(0,-4).map((_,i)=>t.slice(i,i+5).join(' ')));
  const p=grams(x),q=grams(y);
@@ -22,10 +23,11 @@ function likelySyndication(a,b){
 }
 export function selectIndependentCoverage(primary,candidates,limit=4){
  const options=[...candidates].sort((a,b)=>String(b.snippet||'').length-String(a.snippet||'').length);
+ const knownOutlet=(a,b)=>a.source_id&&b.source_id&&String(a.source_id).replace(/-(?:ne|en)$/u,'')===String(b.source_id).replace(/-(?:ne|en)$/u,'');
  const kept=[primary];
  for(const row of options){
   if(kept.length>=limit)break;
-  if(!row?.id||!String(row.snippet||'').trim()||kept.some(x=>x.id===row.id||origin(x)===origin(row)||likelySyndication(x,row)))continue;
+  if(!row?.id||!String(row.snippet||'').trim()||kept.some(x=>x.id===row.id||knownOutlet(x,row)||origin(x)===origin(row)||likelySyndication(x,row)))continue;
   kept.push(row);
  }
  return kept;
