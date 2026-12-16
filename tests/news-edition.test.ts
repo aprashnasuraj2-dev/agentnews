@@ -48,3 +48,12 @@ test('geographic search is shareable and rejects invented scope',()=>{
  assert.match(searchToUrl('https://nepaliaiagent.pages.dev/ne/search/',query),/edition=world/);
  assert.equal(searchFromUrl('?edition=made-up').edition,undefined);
 });
+
+test('an opinion of a public event remains visible separately from its straight-news report',()=>{
+ const report=story('report','नेपालमा नयाँ सेयर सूचक आरम्भ','economy');
+ const opinion=story('opinion','ऋणभन्दा बजार नियमको पारदर्शिता महत्त्वपूर्ण','opinion');
+ const source={id:'source',outletId:'media',headline:report.headline,frame:report.summary,publishedAt:report.date,demo:false,url:'https://example.org/shared-report'};
+ const edition=newspaperFrontPage([{...report,sources:[source]},{...opinion,sources:[source]}],now);
+ assert.equal(edition.editions[0].lead?.id,report.id);
+ assert.equal(edition.desks.find(d=>d.category==='opinion')?.stories[0].id,opinion.id);
+});

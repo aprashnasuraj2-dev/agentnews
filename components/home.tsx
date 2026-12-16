@@ -76,7 +76,7 @@ export function Home(){
     {page&&state.status==='offline'&&<p className="offline-note" role="status">{tr(ui.offline)}</p>}
     <div className={styles.frontGrid}>
       {edition.editions.map(({scope,lead,latest})=><section key={scope} className={styles.editionColumn} aria-labelledby={'edition-'+scope} data-edition={scope}>
-        <header><h2 id={'edition-'+scope}>{tr(scopeLabels[scope])}</h2><Link href={route(lang,'search')+'?edition='+scope} aria-label={tr(t(scopeLabels[scope].ne+'का थप खबर','More '+scopeLabels[scope].en+' news'))}>{tr(t('थप खबर','More news'))} <span aria-hidden="true">→</span></Link></header>
+        <header><h2 id={'edition-'+scope}>{tr(scopeLabels[scope])}</h2><Link href={route(lang,'search')+'?edition='+scope} aria-label={tr(t(scopeLabels[scope].ne+'का थप खबर','More news from '+scopeLabels[scope].en))}>{tr(t('थप खबर','More news'))} <span aria-hidden="true">→</span></Link></header>
         {lead?<Lead story={lead} first={scope==='nepal'}/>:<p className={styles.empty}>{tr(state.status==='loading'?t('मुख्य खबर खुल्दैछ…','Loading the lead story…'):t('यस खण्डका लागि हालैको मुख्य खबर उपलब्ध छैन।','No recent lead is available in this edition.'))}</p>}
         {latest.length>0&&<><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></>}
       </section>)}
