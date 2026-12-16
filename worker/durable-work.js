@@ -23,7 +23,7 @@ export async function persistWork(env,job,delay=0){
  if(w.expires<=t)return true;
  if(job.type==='analyze'){
   const repair=Boolean(job.force),row=await env.DB.prepare("SELECT COUNT(*) n FROM newsroom_work WHERE type='analyze' AND state IN ('waiting','leased') AND expires_at>?1 AND "+(repair?"id LIKE 'analysis-repair:%'":"id NOT LIKE 'analysis-repair:%'")).bind(t).first();
-  if(Number(row?.n||0)>=(repair?2:10))return true;
+  if(Number(row?.n||0)>=(repair?2:12))return true;
  }
  await env.DB.prepare("INSERT OR IGNORE INTO newsroom_work(id,type,payload_json,priority,state,created_at,due_at,expires_at,updated_at) VALUES(?1,?2,?3,?4,'waiting',?5,?6,?7,?5)").bind(w.id,job.type,JSON.stringify(w.payload),w.priority,t,t+Math.max(0,delay),w.expires).run();return true;
 }
@@ -40,13 +40,14 @@ async function recover(env,t){
   await env.DB.batch(stmts);
  }
 }
-export async function pumpWork(env,preferredType=null,preferredPrefix=null){
+export async function pumpWork(env,preferredType=null,preferredPrefix=null,freshOnly=false){
  const t=now();await recover(env,t);
  await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',updated_at=?1 WHERE id IN (SELECT id FROM newsroom_work WHERE state='waiting' AND expires_at<=?1 LIMIT 20)").bind(t).run();
  if(preferredType==='analyze'){const active=await env.DB.prepare("SELECT COUNT(*) n FROM newsroom_work WHERE type='analyze' AND state='leased' AND lease_until>?1").bind(t).first();if(Number(active?.n||0)>=2)return false;}
  const token=crypto.randomUUID(),args=[token,t+840,t];let slot=4,filter='';
  if(preferredType){filter+='AND type=?'+slot+' ';args.push(preferredType);slot++}
  if(preferredPrefix){filter+='AND id LIKE ?'+slot+' ';args.push(preferredPrefix)}
+ if(freshOnly)filter+='AND attempts=0 ';
  const sql="UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' "+filter+"AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY CASE WHEN type='analyze' THEN 0 ELSE 1 END,priority,due_at,created_at LIMIT 1) RETURNING id,payload_json";
  const row=await env.DB.prepare(sql).bind(...args).first();
  if(!row)return false;

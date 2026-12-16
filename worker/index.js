@@ -17,7 +17,7 @@ export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 import {researchStatus,searchDiscovery} from './research-tools.js';
 import {agentIdForName,publicAgentProfiles} from './agent-styles.js';
-import {newsroomPhase,MAX_NEWS_PER_TICK} from './hourly-policy.js';
+import {newsroomPhase,MAX_NEWS_PER_TICK,freshAdmissionSlots} from './hourly-policy.js';
 import {publishStorySnapshot,publishPoemSnapshots,publishFunSnapshot,rebuildPublicSnapshots} from './public-snapshots.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
@@ -230,8 +230,8 @@ async function handleQualification(env,job){
 async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env),maintenance=await maintainFreeRoutes(env,{runId}),google=await qualifyGoogleBackup(env,{runId});await event(env,runId,'राउटर','catalog','प्रदायक model catalog refresh र सीमित Google backup qualification सम्पन्न।',{result,maintenance,google});await finishRun(env,runId,'succeeded',{requests:(maintenance.calls||0)+(google.calls||0)})}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function refillNews(env){
   const now=nowSec(),cap=Math.max(2,Math.min(10,Number(env.NEWS_PENDING_LIMIT)||8)),age=Math.max(6,Math.min(48,Number(env.NEWS_BACKLOG_MAX_AGE_HOURS)||18))*3600;
-  const pending=Number((await env.DB.prepare("SELECT COUNT(*) n FROM newsroom_work WHERE type='analyze' AND id NOT LIKE 'analysis-repair:%' AND state IN ('waiting','leased') AND expires_at>?1").bind(now).first())?.n||0);
-  const slots=Math.min(MAX_NEWS_PER_TICK,Math.max(0,cap-pending));
+  const pending=await env.DB.prepare("SELECT COUNT(*) n,COALESCE(SUM(CASE WHEN attempts=0 AND state='waiting' THEN 1 ELSE 0 END),0) fresh FROM newsroom_work WHERE type='analyze' AND id NOT LIKE 'analysis-repair:%' AND state IN ('waiting','leased') AND expires_at>?1").bind(now).first();
+  const slots=freshAdmissionSlots({total:Number(pending?.n||0),fresh:Number(pending?.fresh||0),cap});
   for(let i=0;i<slots;i++){
     const candidate=await env.DB.prepare("SELECT r.id FROM raw_articles r JOIN sources src ON src.id=r.source_id LEFT JOIN (SELECT ss.outlet_name,COUNT(DISTINCT ss.story_id) live_count FROM story_sources ss JOIN stories st ON st.id=ss.story_id WHERE st.status IN ('published','corrected') GROUP BY ss.outlet_name) live ON live.outlet_name=src.name WHERE r.status='new' AND r.fetched_at>=?1 AND COALESCE(r.published_at,r.fetched_at)>=?1-86400 AND src.enabled=1 AND length(trim(COALESCE(r.snippet,'')))>=15 AND NOT EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis:'||r.id) AND NOT EXISTS(SELECT 1 FROM story_sources ss JOIN raw_articles prior ON prior.id=ss.article_id JOIN stories st ON st.id=ss.story_id WHERE prior.cluster_key=r.cluster_key AND st.status IN ('published','corrected')) AND NOT EXISTS(SELECT 1 FROM newsroom_work w JOIN raw_articles wr ON w.id='analysis:'||wr.id WHERE (wr.source_id=r.source_id OR wr.cluster_key=r.cluster_key) AND w.state IN ('waiting','leased')) ORDER BY COALESCE(live.live_count,0) ASC,COALESCE(r.published_at,r.fetched_at) DESC,r.fetched_at DESC LIMIT 1").bind(now-age).first();
     if(!candidate)break;
@@ -269,7 +269,8 @@ async function handleTick(env,job){
  }
  if(!phase.publish)return;
  await refillNews(env);
- for(let i=0;i<MAX_NEWS_PER_TICK;i++)await pumpWork(env,'analyze');
+ if(!await pumpWork(env,'analyze','analysis:%',true))await pumpWork(env,'analyze');
+ for(let i=1;i<MAX_NEWS_PER_TICK;i++)await pumpWork(env,'analyze');
  // One extra creative slot per tick; no generic drain which could repeatedly consume the same job.
  if(phase.minute===10)await pumpWork(env,'accountability');
  else if(phase.minute===20)await pumpWork(env,'satire');

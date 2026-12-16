@@ -23,3 +23,11 @@ test('repeated invalid editorial responses trigger bounded circuit breaker',()=>
  assert.equal(semanticCooldownMs(2),0);assert.equal(semanticCooldownMs(3),600000);
  assert.equal(semanticCooldownMs(4),1200000);assert.equal(semanticCooldownMs(99),3600000);
 });
+// @ts-expect-error Worker plain JS
+import {freshAdmissionSlots} from '../worker/hourly-policy.js';
+test('delayed retries do not consume the reserved fresh-news admission slots',()=>{
+ assert.equal(freshAdmissionSlots({total:8,fresh:0}),2);
+ assert.equal(freshAdmissionSlots({total:10,fresh:1}),1);
+ assert.equal(freshAdmissionSlots({total:12,fresh:0}),0);
+ assert.equal(freshAdmissionSlots({total:4,fresh:2}),0);
+});

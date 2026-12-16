@@ -5,3 +5,7 @@ export function newsroomPhase(ms){
  return {minute,collect:minute===0,publish:minute>=10&&minute<=40&&minute%10===0};
 }
 export const MAX_NEWS_PER_TICK=2;
+// Reserve admission for fresh news even when old retries are cooling down.
+export function freshAdmissionSlots({total,fresh,cap=8}){
+ return Math.max(0,Math.min(MAX_NEWS_PER_TICK,12-total,Math.max(2,cap-total),2-fresh));
+}
