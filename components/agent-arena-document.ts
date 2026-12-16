@@ -132,7 +132,6 @@ html{overflow:hidden}
       <div><div class="eyebrow">NEPALI AI NEWSROOM</div><h1>एजेन्ट एरिना</h1></div>
     </div>
     <div class="head-controls">
-      <div class="pill" id="modePill"><span class="dot"></span><span id="modeText">LOCAL SIMULATION</span></div>
     </div>
   </header>
   <nav class="tabs" role="tablist" aria-label="कक्ष चयन">
@@ -577,7 +576,6 @@ function syncRoom(){
  document.querySelectorAll('.tab').forEach(el=>{const active=el.dataset.mode===mode;el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1});
  $('arena').setAttribute('aria-labelledby','tab-'+mode);
  $('roomTitle').textContent=ROOMS[mode].title;
- $('modeText').textContent=eventMode?'EXISTING EVENT REPLAY':'LOCAL SIMULATION';
  $('modeNote').innerHTML=eventMode?'<strong>प्राप्त घटना दृश्य</strong> — उपलब्ध घटना मात्र देखाइन्छ। डेटा कण र अवतार प्रतीकात्मक हुन्; कुनै वास्तविक bandwidth वा inference मापन होइन।':'<strong>दृश्य सिमुलेशन</strong> — यो वास्तविक एजेन्ट चलिरहेको प्रमाण होइन। नाम, चाल र डेटा प्रवाह उदाहरणात्मक हुन्; ब्राउजरमै तयार हुन्छन्।';
 }
 function advance(){if(eventMode)return;stage=(stage+1)%6;elapsed=0;selected=-1;paintInspector();drawDynamic()}
