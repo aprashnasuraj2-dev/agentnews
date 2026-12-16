@@ -1,5 +1,5 @@
 // Queue-only release qualification; no public endpoint, no publication, one fence per workload.
-import launch from '../public/launch-edition.json';
+import launch from '../fixtures/launch-edition.json';
 import {courtContext,advanceCourt} from './court.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 import {accountabilitySystem,validateAccountability,kathmanduDay,predictionContract} from './accountability.js';

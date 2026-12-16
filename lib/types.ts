@@ -15,7 +15,7 @@ export type AgentId = 'sankalak'|'lekhak'|'vishleshak'|'tathya'|'aalochak'|'byan
 export type AgentState = 'idle'|'working'|'celebrating'|'waiting';
 export type AgentEvent = {id:number;at:number;agent:AgentId;message:Text;kind:'collect'|'write'|'cluster'|'verify'|'critique'|'satire'|'draw'|'poem'|'publish';demo:boolean;stage?:string;provider?:string;model?:string};
 export type Intensity = 'mild'|'medium'|'spicy';
-export type FunItem = {id:string;storyId:string;format:'roast'|'reality'|'horoscope'|'bingo';takes:Record<Intensity,Text>;demo:boolean};
+export type FunItem = {title?:Text;id:string;storyId:string;format:'roast'|'reality'|'horoscope'|'bingo';takes:Record<Intensity,Text>;demo:boolean};
 export type Cartoon = {id:string;date:string;storyId:string;title:Text;caption:Text;symbolism:Text;motif:'budget'|'roads'|'internet'|'school'|'water'|'market'|'clinic'|'tourism'|'energy'|'books'|'jobs'|'sport'|'film'|'trade'|'forest';demo:boolean};
 export const text = (ne:string,en:string):Text=>({ne,en});
 export type EditorialText = Text & {readonly contentLanguage:'ne'};

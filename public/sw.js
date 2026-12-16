@@ -1,5 +1,5 @@
 /* global self, caches, fetch */
-const CACHE='aalochak-public-v1';
+const CACHE='aalochak-public-v2';
 const FALLBACK='/offline.html';
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll([FALLBACK,'/brand.svg','/editorial.svg'])).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('aalochak-public-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

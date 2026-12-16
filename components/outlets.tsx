@@ -1,12 +1,21 @@
 'use client';
 import Link from 'next/link';
 import {useEdition} from './preferences';
-import {outlets} from '@/lib/data/outlets';
-import {stories} from '@/lib/data/stories';
-import {launchStories} from '@/lib/api';
-import {BiasMeter,StoryCard,Demo} from './editorial';
+import {usePublishedStories} from './published-stories';
+import {ResourceView} from './resource';
 import {route} from '@/lib/i18n';
-import {text,type Outlet} from '@/lib/types';
-const t=text;
-function Scorecard({outlet}:{outlet:Outlet}){const {lang}=useEdition();return <article className="panel"><Demo/><h3><Link href={route(lang,'outlets/'+outlet.id)}><span lang="ne">{outlet.name.ne}</span></Link></h3><p><span lang="ne">{outlet.description.ne}</span></p><BiasMeter label={t('पारदर्शिता','Transparency')} value={outlet.transparency}/><BiasMeter label={t('सुधार अभिलेख','Corrections')} value={outlet.corrections}/><BiasMeter label={t('स्रोत विवरण','Sourcing')} value={outlet.sourcing}/><BiasMeter label={t('सनसनीपूर्ण भाषा','Sensationalism')} value={outlet.sensationalism}/></article>}
-export function Outlets({outlet}:{outlet?:Outlet}){const {t:tr}=useEdition();const publicSources=[...new Map(launchStories.flatMap(s=>s.sources).map(x=>[x.url,x])).values()];if(!outlet)return <section className="page-title"><h1>{tr(t('स्रोतको खुला अभिलेख','Open source directory'))}</h1><p>{tr(t('प्रारम्भिक सम्पादकीयमा उद्धृत वास्तविक सार्वजनिक दस्तावेज। स्रोतको गुणस्तर प्रत्येक दाबीको प्रमाणबाट जाँचिन्छ; प्रकाशकलाई अपुष्ट अङ्क दिइँदैन।','Real public documents cited in the launch edition. Evidence is assessed per claim; publishers are not assigned invented credibility scores.'))}</p><div className="story-grid">{publicSources.map(s=><article className="panel" key={s.url}><h3>{s.outletName}</h3><p lang="ne">{s.headline.ne}</p><a href={s.url} target="_blank" rel="noopener noreferrer">{tr(t('मूल स्रोत खोल्नुहोस्','Open primary source'))} ↗</a></article>)}</div><details style={{marginTop:20}}><summary>{tr(t('सम्पादकीय मापदण्ड अभ्यास · काल्पनिक उदाहरण','Editorial scorecard practice · fictional examples'))}</summary><div className="story-grid">{outlets.map(o=><Scorecard outlet={o} key={o.id}/>)}</div></details></section>;return <section className="page-title"><h1>{outlet?<span lang="ne">{outlet.name.ne}</span>:tr(t('नमुना स्रोत र मापदण्ड','Sample outlets and scorecards'))}</h1><p className="panel">{tr(t('यी स्रोत र सबै अङ्क काल्पनिक हुन्। वास्तविक सञ्चार संस्थाको विश्वसनीयता मूल्याङ्कन गरिएको छैन। अङ्कहरू फरक आयाममा राखिएका छन्; एउटै समग्र श्रेणी छैन।','Every outlet and score is fictional. No real publisher is rated. Dimensions are kept separate; there is no composite credibility rank.'))}</p>{outlet?<><Scorecard outlet={outlet}/><h2 style={{marginTop:24}}>{tr(t('सम्बन्धित नमुना समाचार','Associated fictional stories'))}</h2><div className="story-grid">{stories.filter(s=>s.sources.some(x=>x.outletId===outlet.id)).map(s=><StoryCard story={s} key={s.id}/>)}</div></>:<div className="story-grid">{outlets.map(o=><Scorecard outlet={o} key={o.id}/>)}</div>}</section>}
+import {text as t} from '@/lib/types';
+function sourceUrl(value?:string){try{const url=new URL(value||'');return url.protocol==='https:'||url.protocol==='http:'?url.href:undefined}catch{return undefined}}
+export function Outlets(){
+ const {lang,t:tr}=useEdition();
+ const {state,retry}=usePublishedStories();
+ return <section className="page-title"><h1>{tr(t('स्रोतको खुला अभिलेख','Open source directory'))}</h1><p>{tr(t('हालै प्रकाशित समाचारमा प्रयोग भएका स्रोत। हरेक स्रोतसँग सम्बन्धित समाचार पनि पढ्न सकिन्छ। हामी प्रकाशकलाई बनावटी विश्वसनीयता अङ्क दिँदैनौँ।','Sources cited in the latest published reporting, with links to the related stories. Publishers are not assigned invented credibility scores.'))}</p>
+ <ResourceView state={state} retry={retry}>{stories=>{
+  const indexed=new Map<string,Map<string,{headline:string;storyId:string}>>();
+  for(const story of stories)for(const source of story.sources){const url=sourceUrl(source.url);if(!url)continue;const name=source.outletName||new URL(url).hostname;
+   const list=indexed.get(name)||new Map();if(!list.has(url))list.set(url,{headline:source.headline.ne,storyId:story.id});indexed.set(name,list);}
+  const groups=[...indexed].sort((a,b)=>b[1].size-a[1].size||a[0].localeCompare(b[0]));
+  if(!groups.length)return <p className="resource-state">{tr(t('स्रोत उपलब्ध छैनन्।','No published sources available.'))}</p>;
+  return <div className="story-grid">{groups.map(([name,records])=><article className="panel" key={name}><h2>{name}</h2><ul>{[...records].map(([url,x])=><li key={url}><a lang="ne" href={url} target="_blank" rel="noopener noreferrer">{x.headline} ↗</a><br/><Link className="muted" href={route(lang,'story/'+x.storyId)}>{tr(t('सम्बन्धित समाचार','Related coverage'))}</Link></li>)}</ul></article>)}</div>;
+ }}</ResourceView></section>;
+}
