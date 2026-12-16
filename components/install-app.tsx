@@ -22,8 +22,8 @@ const devices=['ios','android','mac','desktop'] as const;
 type Device=typeof devices[number];
 const instructions:Record<Device,{title:[string,string];steps:[string[],string[]]}>={
  ios:{title:['iPhone वा iPad','iPhone or iPad'],steps:[
-  ['यो पृष्ठ Safari मा खोल्नुहोस्।','Share थिचेर Add to Home Screen रोज्नुहोस्।','Open as Web App देखिएमा त्यसलाई खुला राख्नुहोस्, अनि Add थिच्नुहोस्।'],
-  ['Open this page in Safari.','Tap Share, then Add to Home Screen.','If Open as Web App appears, leave it on and tap Add.']]},
+  ['यो पृष्ठ Safari मा खोल्नुहोस्।','Share थिचेर Add to Home Screen रोज्नुहोस्।','Open as Web App देखिएमा त्यसलाई खुला गर्नुहोस्, अनि Add थिच्नुहोस्।'],
+  ['Open this page in Safari.','Tap Share, then Add to Home Screen.','If Open as Web App appears, turn it on and tap Add.']]},
  android:{title:['Android','Android'],steps:[
   ['यो पृष्ठ Chrome मा खोल्नुहोस्।','⋮ मेनुबाट Install app वा Add to Home screen रोज्नुहोस्।','Install वा Add थिचेर पुष्टि गर्नुहोस्।'],
   ['Open this page in Chrome.','In the ⋮ menu, choose Install app or Add to Home screen.','Tap Install or Add to confirm.']]},

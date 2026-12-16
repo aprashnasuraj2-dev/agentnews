@@ -30,11 +30,11 @@ test('desktop exposes a persistent guide without showing a forced prompt',async(
 
 test('early Chrome prompt is held until the reader taps and not replayed after install',async({page})=>{
  await page.addInitScript(()=>{
-  const w=window as Window & {__installCalls:number;__heldPrompt:boolean};
+  const w=window as Window & {__installCalls?:number;__heldPrompt?:boolean};
   w.__installCalls=0;
   window.addEventListener('DOMContentLoaded',()=>{
    const e=new Event('beforeinstallprompt',{cancelable:true});
-   Object.assign(e,{prompt:()=>{w.__installCalls++;return Promise.resolve()},userChoice:Promise.resolve({outcome:'accepted'})});
+   Object.assign(e,{prompt:()=>{w.__installCalls=(w.__installCalls??0)+1;return Promise.resolve()},userChoice:Promise.resolve({outcome:'accepted'})});
    w.__heldPrompt=!window.dispatchEvent(e);
   });
  });
