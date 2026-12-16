@@ -17,7 +17,7 @@ function ellipse(c:CanvasRenderingContext2D,x:number,y:number,rx:number,ry:numbe
 function label(c:CanvasRenderingContext2D,value:string,x:number,y:number,size:number,color:string,align:CanvasTextAlign='center',weight=600){c.font=weight+' '+size+'px "Noto Sans Devanagari", "Noto Sans", system-ui, sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillStyle=color;c.fillText(value,x,y)}
 function gradient(c:CanvasRenderingContext2D,x:number,y:number,x2:number,y2:number,stops:[number,string][]){const g=c.createLinearGradient(x,y,x2,y2);stops.forEach(([a,b])=>g.addColorStop(a,b));return g}
 function dhaka(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,base='#924b54'){c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.fillStyle=base;c.fillRect(x,y,w,h);for(let iy=0;iy<h+6;iy+=6){for(let ix=-6;ix<w+6;ix+=8){const xx=x+ix+(iy%12===0?0:4),yy=y+iy;poly(c,[[xx,yy],[xx+4,yy-3],[xx+8,yy],[xx+4,yy+3]],'#d5a875');line(c,[[xx+2,yy],[xx+4,yy-1],[xx+6,yy]],'#344b51',.8)}}c.restore()}
-function mountainView(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,lang:Lang){
+function mountainView(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number){
  c.save();c.translate(x,y);c.scale(w/420,h/148);c.beginPath();c.rect(0,0,420,148);c.clip();
  c.fillStyle=gradient(c,0,0,0,148,[[0,'#315a75'],[.58,'#92b9c9'],[1,'#e2c9a6']]);c.fillRect(0,0,420,148);
  ellipse(c,338,26,18,18,'#f1d8ac');
@@ -32,10 +32,9 @@ function mountainView(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:nu
  poly(c,[[0,111],[30,98],[75,114],[122,105],[162,126],[198,123],[237,109],[288,116],[332,102],[369,112],[420,96],[420,148],[0,148]],'#506f70');
  poly(c,[[0,134],[37,124],[79,138],[131,120],[176,132],[223,126],[285,141],[322,119],[376,132],[420,122],[420,148],[0,148]],'#344f4f');
  for(let i=0;i<10;i++){const xx=10+i*43,yy=138+(i%3)*3;line(c,[[xx,yy],[xx+24,yy-2]],'#8ca38a',1)}
- rect(c,12,7,139,18,3,'#112b36d9');label(c,lang==='ne'?'गौरीशंकर हिमाल':'GAURISHANKAR HIMAL',20,17,10,'#f5e8d3','left',700);
  c.restore();
 }
-function templeView(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,lang:Lang){
+function templeView(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number){
  c.save();c.translate(x,y);c.scale(w/330,h/148);c.beginPath();c.rect(0,0,330,148);c.clip();
  c.fillStyle=gradient(c,0,0,0,148,[[0,'#496e7e'],[.61,'#c7b994'],[1,'#a38769']]);c.fillRect(0,0,330,148);
  poly(c,[[0,80],[53,46],[102,70],[141,33],[184,72],[246,43],[330,71],[330,148],[0,148]],'#5c7973');
@@ -54,11 +53,10 @@ function templeView(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:numb
  line(c,[[59,117],[59,57],[86,57],[86,80]],'#493d35',4);line(c,[[86,76],[86,85]],'#e2b56b',1);poly(c,[[81,84],[91,84],[94,96],[78,96]],'#b78d4d');ellipse(c,86,97,8,2,'#76583a');
  rect(c,273,91,7,28,1,'#5e5144');ellipse(c,276,86,8,8,'#bc935d');
  line(c,[[15,37],[70,52],[115,38]],'#e3ba75',1.1);for(let i=0;i<6;i++){const xx=20+i*16,yy=37+Math.sin(i*.8)*12;poly(c,[[xx,yy],[xx+9,yy+2],[xx+3,yy+12]],['#a94740','#e4ad63','#d2c7a1'][i%3])}
- rect(c,8,7,155,18,3,'#19353bcf');label(c,lang==='ne'?'दोलखा भीमेश्वर':'DOLAKHA BHIMESHWAR',17,17,10,'#f9e8ce','left',700);
  c.restore();
 }
-function windowFrame(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,view:(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,lang:Lang)=>void,lang:Lang){
- rect(c,x-5,y-5,w+10,h+10,3,'#3b302c','#bc8d56',1.5);view(c,x,y,w,h,lang);c.strokeStyle='#59412e';c.lineWidth=4;c.strokeRect(x,y,w,h);line(c,[[x+w*.5,y],[x+w*.5,y+h]],'#49352b',3);line(c,[[x,y+h-12],[x+w,y+h-12]],'#604230',3);rect(c,x-10,y+h,w+20,8,1,'#946b46','#4b352c');
+function windowFrame(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,view:(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number)=>void){
+ rect(c,x-5,y-5,w+10,h+10,3,'#3b302c','#bc8d56',1.5);view(c,x,y,w,h);c.strokeStyle='#59412e';c.lineWidth=4;c.strokeRect(x,y,w,h);line(c,[[x+w*.5,y],[x+w*.5,y+h]],'#49352b',3);line(c,[[x,y+h-12],[x+w,y+h-12]],'#604230',3);rect(c,x-10,y+h,w+20,8,1,'#946b46','#4b352c');
 }
 function wallAndFloor(c:CanvasRenderingContext2D,L:Layout,room:RoomId,lang:Lang){
  const {width:w,height:h,compact}=L,top=compact?190:184;
@@ -67,11 +65,9 @@ function wallAndFloor(c:CanvasRenderingContext2D,L:Layout,room:RoomId,lang:Lang)
  rect(c,8,9,w-16,top-14,3,'#584b41','#8f7b60',1.2);
  for(let yy=18;yy<top;yy+=13){line(c,[[10,yy],[w-10,yy]],'#6a574966',1);for(let xx=10+(yy%2)*14;xx<w-10;xx+=30)line(c,[[xx,yy],[xx,yy+12]],'#6b584955',1)}
  const pad=compact?18:24,gap=compact?12:30,viewW=(w-pad*2-gap)*.58,second=w-pad*2-gap-viewW;
- windowFrame(c,pad,20,viewW,top-58,mountainView,lang);
- windowFrame(c,pad+viewW+gap,20,second,top-58,templeView,lang);
+ windowFrame(c,pad,20,viewW,top-58,mountainView);
+ windowFrame(c,pad+viewW+gap,20,second,top-58,templeView);
  rect(c,10,top-19,w-20,18,2,'#49372e','#a27c54',1);
- // Clearly distinguish this illustration from the actual office/location.
- label(c,lang==='ne'?'चरिकोट, दोलखा — सांकेतिक दृश्य':'CHARIKOT, DOLAKHA — ILLUSTRATED SETTING',w/2,top-10,compact?10:12,'#f4dcb7','center',700);
  c.fillStyle=gradient(c,0,top,0,h,[[0,'#526063'],[.45,'#3f4d50'],[1,'#253638']]);c.fillRect(10,top,w-20,h-top-12);
  for(let y=top+38;y<h;y+=compact?49:48)line(c,[[12,y],[w-12,y]],'#94a5a11b',1);
  for(let x=25;x<w;x+=70){line(c,[[w/2+(x-w/2)*.77,top],[x,h-12]],'#a2b1a11a',1)}

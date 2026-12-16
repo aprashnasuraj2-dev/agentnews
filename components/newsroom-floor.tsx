@@ -49,7 +49,7 @@ export function NewsroomFloor({ne,headline,courtOnly=false,events=emptyEvents,tr
  const currentHeadline=actualMode?traceHeadline:headline;
  return <div className={'news-floor local-floor charikot-floor'+(mini?' charikot-mini':'')} data-network="none" data-step={view.key} data-mode={actualMode?'recorded':'illustration'}>
   <div className="charikot-room-header">
-   <div><span className="charikot-kicker">{ne?'चरिकोट · दोलखा':'CHARIKOT · DOLAKHA'}</span><strong>{rooms[room].name[lang]}</strong></div>
+   <div><strong>{rooms[room].name[lang]}</strong></div>
    <span className={'charikot-mode '+(actualMode?'recorded':'')}>{actualMode?(ne?'अभिलेखित पुनःप्रदर्शन':'Recorded replay'):(ne?'सांकेतिक कार्यप्रवाह':'Illustrative workflow')}</span>
   </div>
   {!courtOnly&&<div className="charikot-tabs" role="group" aria-label={ne?'समाचारकक्ष छनोट':'Choose newsroom desk'}>{deskIds.map(id=><button type="button" key={id} aria-pressed={room===id} onClick={()=>reset(id,'illustration')}>{rooms[id].name[lang]}</button>)}</div>}
@@ -57,7 +57,6 @@ export function NewsroomFloor({ne,headline,courtOnly=false,events=emptyEvents,tr
     <canvas ref={canvas} width={1000} height={620} className="charikot-canvas" role="img" aria-label={ne?'गौरीशंकर हिमाल र दोलखा भीमेश्वरको सांकेतिक दृश्यसँगै नेपाली पहिरनमा सम्पादकीय एजेन्टहरू कार्यरत देखाइएको समाचारकक्ष।':'Illustrated Charikot newsroom with a Gaurishankar Himalayan panorama, Dolakha Bhimeshwar courtyard and agents in traditional Nepali headwear.'}/>
     {canvasFailed&&<div className="charikot-canvas-fallback">{ne?'दृश्य उपलब्ध छैन। तलको कार्यप्रवाह हेर्नुहोस्।':'The visual is unavailable. Follow the workflow below.'}</div>}
   </div>
-  <div className="charikot-landmarks"><span>{ne?'गौरीशंकर हिमाल':'Gaurishankar Himal'}</span><span>{ne?'दोलखा भीमेश्वर':'Dolakha Bhimeshwar'}</span></div>
   <div className="charikot-task">
    <div className="charikot-task-top"><span>{view.scenario[lang]}</span><span>{view.completed}/{view.total} {ne?'चरण':'steps'}</span></div>
    <div className="charikot-progress" aria-hidden="true">{Array.from({length:view.total},(_,i)=><i key={i} data-complete={i<view.completed} data-active={i===view.completed&&view.phase!=='rest'}/>)}</div>

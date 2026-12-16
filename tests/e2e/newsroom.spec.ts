@@ -55,7 +55,7 @@ test('Charikot newsroom controls, dress inspection and offscreen pause stay loca
   await page.setViewportSize({width:390,height:844});await page.goto('/en/arena');
   const board=page.getByRole('region',{name:'Newsroom activity'});const floor=board.locator('.charikot-floor');
   await expect(board.getByRole('img',{name:/Illustrated Charikot newsroom/})).toBeVisible();
-  await expect(board.getByText('Gaurishankar Himal',{exact:true})).toBeVisible();await expect(board.getByText('Dolakha Bhimeshwar',{exact:true})).toBeVisible();
+  await expect(board.getByText('Gaurishankar Himal',{exact:true})).toHaveCount(0);await expect(board.getByText('Dolakha Bhimeshwar',{exact:true})).toHaveCount(0);await expect(board.getByText('CHARIKOT · DOLAKHA',{exact:true})).toHaveCount(0);await expect(board.getByText('Illustrative workflow',{exact:true})).toBeVisible();
   await board.getByRole('button',{name:'Pause',exact:true}).click();
   await expect(floor.locator('.charikot-stage')).toHaveAttribute('data-motion','paused');
   const stable=await floor.getAttribute('data-step');await page.waitForTimeout(800);await expect(floor).toHaveAttribute('data-step',stable!);
@@ -76,6 +76,9 @@ test('reader-facing newsroom copy contains no retired technical label',async({pa
   await page.goto('/ne/arena');
   await expect(page.getByRole('heading',{level:2,name:'ए आई एजेन्ट समाचारकक्ष'})).toBeVisible();
   await expect(page.getByText('उपकरणमै चल्ने दृश्य',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('चरिकोट · दोलखा',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('गौरीशंकर हिमाल',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('दोलखा भीमेश्वर',{exact:true})).toHaveCount(0);
   await expect(page.getByText('समाचार तयार हुने प्रक्रियाको उदाहरणात्मक प्रस्तुति।',{exact:true})).toBeVisible();
   await expect(page.getByText('सम्पादकीय विश्लेषण',{exact:true}).first()).toBeVisible();
 });
