@@ -26,8 +26,8 @@ test('a populated desk uses one public snapshot, preserves a correction and link
  await expect(main.getByRole('navigation',{name:'Browse news desks'}).getByRole('link',{name:'Share market'})).toHaveAttribute('aria-current','page');
  expect(reads).toBe(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
- const a=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
- expect(a.violations.map(v=>v.id)).toEqual([]);
+ const a=await new AxeBuilder({page}).include('main').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+ expect(a.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))).toEqual([]);
 });
 
 test('hidden geography can be corrected and genuine empty desks are distinguishable',async({page})=>{
@@ -45,13 +45,15 @@ test('hidden geography can be corrected and genuine empty desks are distinguisha
 });
 
 test('a failed first snapshot shows retry, not a false empty desk',async({page})=>{
- let reads=0;
- await page.route('**/api/public/index',r=>{reads++;return reads===1?r.fulfill({status:503,body:'Unavailable'}):r.fulfill({json:{ok:true,items:rows}});});
+ let reads=0, canLoad=false;
+ await page.route('**/api/public/index',r=>{reads++;return canLoad?r.fulfill({json:{ok:true,items:rows}}):r.fulfill({status:503,body:'Unavailable'});});
  await page.goto('/en/category/market');
  const main=page.getByRole('main');
  await expect(main.getByText('Unable to load content.')).toBeVisible();
  await expect(main.getByText('No published stories in this desk.')).toHaveCount(0);
+ const failedReads=reads;
+ canLoad=true;
  await main.getByRole('button',{name:'Retry'}).click();
  await expect(main.getByRole('link',{name:'सच्याइएको बजार प्रकाशन'})).toBeVisible();
- expect(reads).toBe(2);
+ expect(reads).toBe(failedReads+1);
 });

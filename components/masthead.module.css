@@ -39,3 +39,4 @@
  .compact .findTools > a:nth-child(2){display:none;}
 }
 @media(max-width:340px){.compact :global(.tagline){font-size:.6rem;}}
+@media(max-width:520px){.dateline :global(.utility-inner){flex-wrap:wrap;white-space:normal;overflow:visible;gap:.12rem .7rem;padding-block:.1rem;}}
