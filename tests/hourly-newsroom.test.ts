@@ -8,3 +8,12 @@ test('Nepal hour collects once and publishes at four bounded ten-minute slots',(
  assert.deepEqual(times.flatMap((v,i)=>v.publish?[i]:[]),[25,35,45,55]);
  assert.equal(NEWS_CRON,'15,25,35,45,55 * * * *');assert.equal(MAX_NEWS_PER_TICK,2);
 });
+// @ts-expect-error Worker plain JS
+import {copiedEditorialProse} from '../worker/editorial.js';
+test('editorial gate catches source headline and pasted long prose but allows paraphrases',()=>{
+ const headline='लामो समयपछि अवधि तोकेर तातोपानी नाका खुल्दै';
+ assert.equal(copiedEditorialProse(headline,[headline],{headline:true}),true);
+ assert.equal(copiedEditorialProse('तातोपानी नाका सीमित समयका लागि सञ्चालन हुने जानकारी',['लामो समयपछि अवधि तोकेर तातोपानी नाका खुल्दै'],{headline:true}),false);
+ const original='चीनसँगका प्रमुख व्यापारिक नाका अवरुद्ध हुँदा आयात प्रभावित बनेको अवस्थामा तातोपानी नाका आजदेखि खुल्ने भएको छ';
+ assert.equal(copiedEditorialProse(original,[original]),true);
+});

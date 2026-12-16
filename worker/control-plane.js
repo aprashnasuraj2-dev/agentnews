@@ -177,7 +177,7 @@ export async function markRouteSuccess(env,route,usage,status=200,latencyMs=0){
 }
 export async function markRouteFailureUsage(env,route,status=599,latencyMs=0){
   const start=Math.floor(nowMs()/3_600_000)*3_600;
-  await env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,failures,last_status,last_latency_ms) VALUES(?1,?2,1,1,?3,?4) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,failures=failures+1,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,Math.floor(start/1000),status,latencyMs).run();
+  await env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,failures,last_status,last_latency_ms) VALUES(?1,?2,1,1,?3,?4) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,failures=failures+1,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,start,status,latencyMs).run();
 }
 export async function catalogStatus(env){
   const rows=(await env.DB.prepare("SELECT platform,COUNT(*) models,SUM(CASE WHEN enabled=1 AND free_eligible=1 THEN 1 ELSE 0 END) free_models,MAX(discovered_at) discovered_at,SUM(CASE WHEN verification_basis='inference_verified' THEN 1 ELSE 0 END) verified_models,SUM(CASE WHEN tools_qualified=1 THEN 1 ELSE 0 END) tool_qualified_models FROM provider_models GROUP BY platform ORDER BY platform").all()).results;

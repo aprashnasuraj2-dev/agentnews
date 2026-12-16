@@ -14,16 +14,16 @@ function headers(env,route){const h={'content-type':'application/json','accept':
 function message(body){
   const m=body?.choices?.[0]?.message;if(!m||typeof m!=='object')return null;
   const calls=Array.isArray(m.tool_calls)?m.tool_calls:[];let content=typeof m.content==='string'?m.content:m.content==null?'':Array.isArray(m.content)?m.content.map(x=>typeof x==='string'?x:x?.text||'').join(''):'';
-  if(!calls.length&&!content){content=typeof m.reasoning_content==='string'&&m.reasoning_content?m.reasoning_content:(typeof m.reasoning==='string'?m.reasoning:'')}
+  // Reasoning tokens are not an assistant answer. Never qualify an empty final response.
   return {...m,content};
 }
 function usage(body){return body?.usage||{}}
 async function one(env,route,{tool=false}={}){
-  const estimatedTokens=route.platform==='google'?1024:tool?160:64,admit=await admitRoute(env,route,{estimatedTokens,purpose:'qualification'});
+  const estimatedTokens=route.platform==='google'?1024:tool?240:320,admit=await admitRoute(env,route,{estimatedTokens,purpose:'qualification'});
   if(!admit.allowed)return {ok:false,code:'ADMISSION_'+String(admit.reason||'REFUSED').toUpperCase().replaceAll('-','_'),calls:0};
   const lease=admit.lease,start=Date.now();let status=599;
   try{
-    const body={model:route.model_id,messages:[{role:'user',content:tool?TOOL_PROMPT:CHAT_PROMPT}],stream:false,max_tokens:route.platform==='google'?256:tool?64:32,temperature:0,...(route.platform==='google'?{reasoning_effort:'low'}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(tool?{tools:[TOOL],tool_choice:{type:'function',function:{name:'check'}},...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{})};
+    const body={model:route.model_id,messages:[{role:'user',content:tool?TOOL_PROMPT:CHAT_PROMPT}],stream:false,max_tokens:tool?160:256,temperature:0,...(route.platform==='google'||(route.platform==='groq'&&/gpt-oss/i.test(route.model_id))?{reasoning_effort:'low'}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(tool?{tools:[TOOL],tool_choice:{type:'function',function:{name:'check'}},...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{})};
     const res=await fetch(route.base+'/chat/completions',{method:'POST',headers:headers(env,route),body:JSON.stringify(body),signal:AbortSignal.timeout(30_000)});status=res.status;const latency=Date.now()-start;
     if(!res.ok){const text=(await res.text()).slice(0,route.platform==='google'?8192:500);const f=await failRoute(env,route,lease,{status,response:res,errorText:text});await markRouteFailureUsage(env,route,status,latency);return {ok:false,code:'HTTP_'+status,reason:f.reason,calls:1}}
     const data=await res.json(),m=message(data),u=usage(data);if(!m){await settleRoute(env,lease,{promptTokens:u.prompt_tokens||0,completionTokens:u.completion_tokens||0});return {ok:false,code:'NO_MESSAGE',calls:1,semantic:true}}
@@ -32,7 +32,7 @@ async function one(env,route,{tool=false}={}){
       const calls=Array.isArray(m.tool_calls)?m.tool_calls:[];if(calls.length!==1||calls[0]?.function?.name!=='check'||String(m.content||'').trim())semantic='TOOL_SHAPE';
       if(!semantic){let args;try{args=JSON.parse(String(calls[0].function.arguments||''))}catch{semantic='TOOL_ARGS'}if(!semantic&&(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==1||args.value!=='ready'))semantic='TOOL_ARGS'}
     }else if(!String(m.content||'').trim())semantic='CHAT_EMPTY';
-    else if(route.platform==='google'&&!/^OK[.!]?$/i.test(String(m.content).trim()))semantic='CHAT_MISMATCH';
+    else if(!/^OK[.!]?$/i.test(String(m.content).trim()))semantic='CHAT_MISMATCH';
     await settleRoute(env,lease,{promptTokens:u.prompt_tokens||0,completionTokens:u.completion_tokens||0});
     if(semantic)return {ok:false,code:semantic,calls:1,semantic:true,usage:{prompt_tokens:u.prompt_tokens||0,completion_tokens:u.completion_tokens||0}};
     return {ok:true,calls:1,usage:{prompt_tokens:u.prompt_tokens||0,completion_tokens:u.completion_tokens||0}};
