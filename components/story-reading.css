@@ -1,0 +1,24 @@
+.story-reader{width:100%;max-width:78ch;margin-inline:auto;overflow-wrap:anywhere}
+.story-reader .reader-header h1{font-size:clamp(1.8rem,5.1vw,3rem);line-height:1.28;margin:.4em 0 .42em;letter-spacing:normal}
+.story-reader .reader-meta{align-items:flex-start;gap:.4rem .9rem;flex-wrap:wrap;line-height:1.5}
+.story-reader .reader-meta bdi{white-space:normal;overflow-wrap:anywhere}
+.story-reader .reader-section{margin-block:1.45rem}
+.story-reader .reader-report{margin-top:1.1rem}
+.story-reader .reader-report p,.story-reader .panel p,.story-reader .longform p{font-size:clamp(1rem,2.4vw,1.13rem);line-height:1.82}
+.story-reader h2{line-height:1.45}
+.story-reader .reader-translation{font-size:.93rem;margin:.7rem 0}
+.reader-evidence{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:.8rem;row-gap:.25rem;border-inline-start:3px solid var(--brand);background:var(--paper);padding:.63rem .85rem;margin-top:.85rem;font-size:.91rem;line-height:1.55}
+.reader-claim-links{list-style:none;display:flex;gap:.4rem .8rem;flex-wrap:wrap;margin-top:.6rem;padding:0}
+.reader-claim-links li{padding:0!important;margin:0;border:0!important;background:transparent!important}
+.reader-claim-links a,.reader-evidence a,.reader-translation a,.reader-timeline a{text-decoration:underline;text-underline-offset:.18em}
+.reader-corrections{border:1px solid var(--line);border-radius:.5rem;padding:.6rem .8rem;margin-block:1.2rem}
+.reader-corrections summary,.story-reader details summary{cursor:pointer;font-weight:650;min-height:2rem}
+.reader-correction-record{border-top:1px solid var(--line);padding-top:.75rem}
+.reader-correction-change{margin-block:.7rem}
+.reader-correction-change dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin-top:.4rem}
+.reader-correction-change dt{font-weight:640}
+.reader-correction-change dd{margin:0;white-space:pre-wrap;line-height:1.6}
+.reader-timeline{border-inline-start:2px solid var(--line);padding-inline-start:1.1rem}
+.reader-timeline li{list-style:none;margin:.8rem 0;display:grid;gap:.3rem}
+.reader-timeline time{font-size:.9rem;color:var(--muted)}
+@media (max-width:540px){.reader-correction-change dl{grid-template-columns:1fr}.reader-meta{font-size:.87rem}.story-reader .reader-section{margin-block:1.1rem}.story-reader .reader-report p{line-height:1.8}}

@@ -1,3 +1,4 @@
+import {projectCorrections} from './public-corrections.js';
 // Publication snapshots: write once during publication, read many times without touching D1.
 // KV is the current public snapshot store. R2 can replace/augment it when the account enables R2.
 
@@ -10,17 +11,18 @@ function eventRows(rows){return rows.map(e=>({id:e.id,seq:e.seq,agent:e.agent,ag
 async function putEdge(path,value,ttl=86400){if(typeof caches==='undefined')return;try{const body=safeJson(value),r=new Response(body,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=300,s-maxage='+ttl+',stale-while-revalidate=86400','x-aalochak-snapshot':'1'}});await caches.default.put(new Request(internal(path)),r)}catch{}}
 async function put(env,key,value,path){if(!env.PUBLIC_CACHE)return;const body=safeJson(value);await env.PUBLIC_CACHE.put(key,body,{metadata:{version:value.version||String(value.generated_at||now())}});if(path)await putEdge(path,value)}
 async function storyBundle(env,id){
-  const story=await env.DB.prepare("SELECT * FROM stories WHERE id=?1 AND status IN ('published','corrected') AND is_demo=0").bind(id).first();if(!story)return null;
-  const [sources,claims,events,receipt]=await Promise.all([
-    env.DB.prepare('SELECT article_id,outlet_name,COALESCE(headline_ne,?2) headline_ne,url,published_at,content_hash FROM story_sources WHERE story_id=?1 ORDER BY published_at DESC').bind(id,story.headline_ne).all(),
+  const story=await env.DB.prepare("SELECT s.*,(SELECT CASE WHEN json_valid(sv.payload_json) THEN json_extract(sv.payload_json,'$.editorial_format') END FROM story_versions sv WHERE sv.story_id=s.id ORDER BY sv.version DESC LIMIT 1) editorial_format,(SELECT CASE WHEN json_valid(sv.payload_json) THEN json_extract(sv.payload_json,'$.corroborated_claim_count') END FROM story_versions sv WHERE sv.story_id=s.id ORDER BY sv.version DESC LIMIT 1) corroborated_claim_count FROM stories s WHERE s.id=?1 AND s.status IN ('published','corrected') AND is_demo=0").bind(id).first();if(!story)return null;
+  const [sources,claims,events,receipt,corrections]=await Promise.all([
+    env.DB.prepare('SELECT article_id,outlet_name,COALESCE(headline_ne,?2) headline_ne,url,published_at,content_hash FROM story_sources WHERE story_id=?1 ORDER BY published_at DESC LIMIT 12').bind(id,story.headline_ne).all(),
     env.DB.prepare('SELECT id,text_ne,status,explanation_ne,evidence_json,confidence FROM claims WHERE story_id=?1 ORDER BY id').bind(id).all(),
     env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id WHERE r.story_id=?1 ORDER BY e.id ASC LIMIT 120").bind(id).all(),
-    env.DB.prepare("SELECT er.receipt_pin,er.previous_receipt_pin,er.created_at FROM execution_receipts er JOIN agent_runs r ON r.id=er.run_id WHERE r.story_id=?1 ORDER BY er.created_at DESC LIMIT 1").bind(id).first()
+    env.DB.prepare("SELECT er.receipt_pin,er.previous_receipt_pin,er.created_at FROM execution_receipts er JOIN agent_runs r ON r.id=er.run_id WHERE r.story_id=?1 ORDER BY er.created_at DESC LIMIT 1").bind(id).first(),
+    story.status==='corrected'?env.DB.prepare('SELECT id,created_at,before_json,after_json FROM corrections WHERE story_id=?1 ORDER BY created_at DESC,id DESC LIMIT 5').bind(id).all():{results:[]}
   ]);
   let trace=eventRows(events.results),pin=receipt;
   if(trace.length){await env.DB.prepare('INSERT OR IGNORE INTO publication_traces(story_id,events_json,receipt_json) VALUES(?1,?2,?3)').bind(id,JSON.stringify(trace),JSON.stringify(pin)).run()}
   else{const saved=await env.DB.prepare('SELECT events_json,receipt_json FROM publication_traces WHERE story_id=?1').bind(id).first();if(saved){trace=JSON.parse(saved.events_json);pin=JSON.parse(saved.receipt_json)}}
-  return {ok:true,schema:'aalochak-public-story/v1',version:String(story.updated_at||story.published_at||now()),content_language:'ne',story:{...story,content_language:'ne',sources:sources.results,claims:claims.results.map(c=>({...c,evidence:JSON.parse(c.evidence_json||'[]'),evidence_json:undefined}))},events:trace,receipt:pin||null};
+  return {ok:true,schema:'aalochak-public-story/v1',version:String(story.updated_at||story.published_at||now()),content_language:'ne',story:{...story,content_language:'ne',corrections:projectCorrections(corrections.results),sources:sources.results,claims:claims.results.map(c=>({...c,evidence:JSON.parse(c.evidence_json||'[]'),evidence_json:undefined}))},events:trace,receipt:pin||null};
 }
 export async function publishStorySnapshot(env,id){
   if(!env.PUBLIC_CACHE)return null;const bundle=await storyBundle(env,id);if(!bundle)return null;
@@ -29,7 +31,7 @@ export async function publishStorySnapshot(env,id){
 }
 export async function publishIndexSnapshot(env,announce=true){
   if(!env.PUBLIC_CACHE)return null;
-  const rows=(await env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model FROM stories WHERE status IN ('published','corrected') AND is_demo=0 AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 120").all()).results;
+  const rows=(await env.DB.prepare("SELECT id,slug,headline_ne,summary_ne,analysis_ne,missing_ne,impact_ne,simple_ne,entities_json,category,confidence,framing_score,source_count,published_at,updated_at,agent_version,provider,model,status,(SELECT CASE WHEN json_valid(sv.payload_json) THEN json_extract(sv.payload_json,'$.editorial_format') END FROM story_versions sv WHERE sv.story_id=s.id ORDER BY sv.version DESC LIMIT 1) editorial_format,(SELECT CASE WHEN json_valid(sv.payload_json) THEN json_extract(sv.payload_json,'$.corroborated_claim_count') END FROM story_versions sv WHERE sv.story_id=s.id ORDER BY sv.version DESC LIMIT 1) corroborated_claim_count FROM stories s WHERE s.status IN ('published','corrected') AND s.is_demo=0 AND s.published_at IS NOT NULL ORDER BY s.published_at DESC LIMIT 120").all()).results;
   const sources=(await env.DB.prepare("SELECT ss.story_id,ss.article_id,ss.outlet_name,COALESCE(ss.headline_ne,s.headline_ne) headline_ne,ss.url,ss.published_at,ss.content_hash FROM story_sources ss JOIN stories s ON s.id=ss.story_id WHERE s.status IN ('published','corrected') AND s.is_demo=0 AND s.published_at IS NOT NULL ORDER BY s.published_at DESC,ss.published_at DESC LIMIT 1000").all()).results;
   const claims=(await env.DB.prepare("SELECT c.id,c.story_id,c.text_ne,c.status,c.explanation_ne FROM claims c JOIN (SELECT id,published_at FROM stories WHERE status IN ('published','corrected') AND is_demo=0 AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 40) s ON c.story_id=s.id ORDER BY s.published_at DESC,c.id LIMIT 180").all()).results;
   const byClaim=new Map();for(const claim of claims){if(!byClaim.has(claim.story_id))byClaim.set(claim.story_id,[]);if(byClaim.get(claim.story_id).length<5)byClaim.get(claim.story_id).push(claim)}

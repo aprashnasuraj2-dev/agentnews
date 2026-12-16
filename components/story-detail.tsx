@@ -1,15 +1,128 @@
 'use client';
 import {formatNepalPublication} from '@/lib/article-meta';
+import {api} from '@/lib/api';
+import {labels,route,ui,numeral} from '@/lib/i18n';
+import {articleEditionUrl,correctionReportUrl,readerStoryGroups,safeReaderSource} from '@/lib/reader-trust';
+import {text,type CorrectionField,type Story} from '@/lib/types';
+import {socialImagePath} from '@/lib/social-preview.js';
 import {useCallback,useEffect,useState} from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {useEdition} from './preferences';
-import {Demo,AnalysisPanel,BiasMeter,ClaimChip,SourceList,CoverageCompare,SectionHead,StoryCard} from './editorial';
-import {StoryShare,shareUrl} from './story-share';
-import {socialImagePath} from '@/lib/social-preview.js';
-import Image from 'next/image';
+import {Demo,AnalysisPanel,ClaimChip,SourceList,CoverageCompare,StoryCard} from './editorial';
+import {StoryShare} from './story-share';
 import {ResourceView,useResource} from './resource';
-import {api} from '@/lib/api';
-import {text,type Story} from '@/lib/types';
-import {labels,route,ui,numeral} from '@/lib/i18n';
-function Related({story}:{story:Story}){const load=useCallback((signal:AbortSignal)=>api.stories({category:story.category,pageSize:4},signal),[story.category]);const {state,retry}=useResource(load,()=>false);return <ResourceView state={state} retry={retry}>{page=><div className="story-grid">{page.items.filter(s=>s.id!==story.id).slice(0,3).map(s=><StoryCard key={s.id} story={s}/>)}</div>}</ResourceView>}
-export function StoryDetail({story}:{story:Story}){const {lang,t,pref,record,toggleSave}=useEdition();const [simple,setSimple]=useState(false);const [feedback,setFeedback]=useState('');useEffect(()=>{record(story.id)},[story.id,record]);const choices=[text('उपयोगी','Helpful'),text('पक्षपात देखियो','Biased'),text('त्रुटि रिपोर्ट','Report an error')];return <><article className="article"><div className="eyebrow">{t(labels[story.category])} <Demo show={story.demo}/>{story.launch?<span className="status-pill">{t(text('प्रारम्भिक सम्पादकीय','LAUNCH EDITORIAL'))}</span>:!story.demo&&<span className="status-pill">{t(text('प्रकाशित','Published'))}</span>}</div><h1><span lang="ne">{story.headline.ne}</span></h1><div className="meta"><span>{t(text('प्रकाशित:','Published:'))} <time dateTime={story.date}>{formatNepalPublication(story.date,lang,pref.neDigits)}</time> {t(text('नेपाल समय (UTC+५:४५)','Nepal time (UTC+5:45)'))}</span><span>{t(text('एआई मोडेल','AI model'))}: <span dir="ltr">{story.editorialCredit||t(story.demo?text('काल्पनिक नमुना','Demo only'):text('अभिलेख उपलब्ध छैन','Not recorded'))}</span></span><span>{numeral(story.sources.length,pref.neDigits)} {t(ui.sources)}</span><button className="chip" aria-pressed={pref.saved.includes(story.id)} onClick={()=>toggleSave(story.id)}>{pref.saved.includes(story.id)?'✓ ':''}{t(text('सुरक्षित','Save'))}</button></div><StoryShare story={story}/><figure className="story-hero"><Image src={socialImagePath(story)} width={1200} height={630} alt={t(text('विषयअनुसारको सम्पादकीय चित्र','Topic-specific editorial illustration'))} style={{width:'100%',height:'auto'}}/><figcaption>{t(text('सांकेतिक सम्पादकीय चित्र, घटनाको वास्तविक तस्बिर होइन।','Editorial illustration, not a photograph of the event.'))}</figcaption></figure><p className="muted">{story.launch?t(text('स्रोतसहित तयार गरिएको प्रारम्भिक सम्पादकीय विश्लेषण। प्रत्यक्ष समाचार वा एजेन्ट कार्यान्वयन होइन।','Source-linked launch editorial, not live news or an agent execution.')):story.demo?t(text('काल्पनिक नमुना सम्पादकीय प्रक्रिया','Simulated editorial workflow')):<>{t(text('एआई-सहायित नेपाली सम्पादकीय विश्लेषण','AI-assisted Nepali editorial analysis'))}</>}</p><section aria-labelledby="story-report"><h2 id="story-report">{t(text('समाचार विवरण','The report'))}</h2>{story.summary.ne.split(/\n\s*\n/).filter(Boolean).map((p,i)=><p key={i} lang="ne">{p}</p>)}</section>{story.sections?.length?<section className="longform" lang="ne"><div className="longform-kicker">{t(text('विशेष सम्पादकीय · गहन अध्ययन','LONG READ · EDITORIAL FEATURE'))}</div>{story.sections.map((section,i)=><section key={i} aria-labelledby={'section-'+i}><h2 id={'section-'+i}>{section.heading}</h2><p>{section.body}</p></section>)}</section>:<AnalysisPanel story={story}/>}<h2>{t(ui.missing)}</h2>{story.missing.ne.split(/\n\s*\n/).filter(Boolean).map((p,i)=><p key={i} lang="ne">{p}</p>)}<button className="outline" aria-expanded={simple} onClick={()=>setSimple(!simple)}>{t(text('सरल भाषामा','Explain simply'))}</button>{simple&&<blockquote><span lang="ne">{story.simple.ne}</span></blockquote>}<h2>{t(ui.fact)}</h2>{story.claims.length?<ul className="claims">{story.claims.map(c=><li key={c.id}><ClaimChip claim={c}/><p><span lang="ne">{c.text.ne}</span></p><span className="muted"><span lang="ne">{c.explanation.ne}</span></span></li>)}</ul>:<p className="muted">{story.launch?t(text('यस सम्पादकीय लेखका तथ्य र विश्लेषणको आधार तलका सार्वजनिक स्रोत हुन्; काल्पनिक गणितीय उदाहरणलाई छुट्टै चिनाइएको छ।','Public documents support the factual context; illustrative calculations are expressly labeled.')):t(text('यस विश्लेषणमा छुट्टै संरचित दाबी छैन।','No separately structured claims in this analysis.'))}</p>}{!story.launch&&<div className="panel"><h3>{t(story.demo?text('नमुना मूल्याङ्कन','Illustrative assessments'):text('सम्पादकीय मूल्याङ्कन','Editorial assessments'))}</h3><BiasMeter value={story.framing}/><BiasMeter label={text('स्रोतको विविधता','Source diversity')} value={story.sourcing}/><BiasMeter label={text('एआई विश्वास','AI confidence')} value={story.confidence}/><BiasMeter label={text('बहस/फ्रेमिङ तीव्रता','Debate / framing intensity')} value={story.controversy}/><small className="muted">{t(text('यी अङ्कहरू सत्यताको प्रतिशत होइनन्; स्रोत र मूल समाचार आफैँ जाँच्नुहोस्।','These scores are not truth probabilities; inspect the sources and original reporting.'))}</small></div>}{story.entities.length>0&&<><h2>{t(text('मुख्य विषय','Key entities and topics'))}</h2><div className="chips">{story.entities.map((x,i)=><span className="chip" key={i} lang="ne">{x.ne}</span>)}</div></>}<div className="controls" style={{marginTop:20}}><Link className="primary" href={route(lang,'arena?story='+story.id)}>{t(text('विश्लेषण प्रक्रिया हेर्नुहोस्','View newsroom activity'))} →</Link><button className="outline" onClick={async()=>{try{await navigator.clipboard.writeText(shareUrl(story,lang));setFeedback(t(text('लिङ्क प्रतिलिपि भयो।','Link copied.')))}catch{setFeedback(t(text('लिङ्क प्रतिलिपि भएन।','Unable to copy link.')))}}}>{t(text('लिङ्क प्रतिलिपि','Copy link'))}</button></div><h2>{t(text('प्रतिक्रिया','Feedback'))}</h2><div className="controls">{choices.map(x=><button key={x.en} className="outline" onClick={()=>{try{localStorage.setItem('feedback-'+story.id,x.en);setFeedback(t(text('प्रतिक्रिया यस उपकरणमा सुरक्षित भयो।','Feedback stored on this device.')))}catch{setFeedback(t(text('प्रतिक्रिया सुरक्षित भएन।','Feedback could not be saved.')))}}}>{t(x)}</button>)}</div><p role="status" className="muted">{feedback}</p><h2>{t(ui.compare)}</h2><CoverageCompare story={story}/></article><SectionHead title={text('सम्बन्धित विश्लेषण','Related analyses')}/><Related story={story}/><section className="article"><h2>{t(ui.sources)}</h2><SourceList story={story}/></section></>}
+import './story-reading.css';
+
+const paragraphs=(value:string)=>value.split(/\n\s*\n/).filter(p=>p.trim());
+const changeLabels:Record<CorrectionField,ReturnType<typeof text>>={
+ headline:text('शीर्षक','Headline'),report:text('समाचार विवरण','Report'),analysis:text('विश्लेषण','Analysis'),
+ missing:text('छुटेको सन्दर्भ','Unresolved context'),simple:text('सरल विवरण','Plain-language version'),claim:text('दाबी','Claim'),
+};
+function ReaderCorrections({story}:{story:Story}){
+  const {lang,t,pref}=useEdition();
+  if(!story.corrected&&!story.corrections?.length)return null;
+  return <details id="story-corrections" className="reader-corrections">
+    <summary>{t(text('यस समाचारको सुधार अभिलेख','Corrections to this article'))}</summary>
+    {story.corrections?.length?story.corrections.map(correction=><section key={correction.id} className="reader-correction-record">
+      <h3>{t(text('सुधार गरिएको:','Corrected:'))} <time dateTime={correction.date}>{formatNepalPublication(correction.date,lang,pref.neDigits)}</time> {t(text('नेपाल समय','Nepal time'))}</h3>
+      {correction.changes.length?correction.changes.map((change,i)=><div className="reader-correction-change" key={change.field+'-'+i}>
+        <strong>{t(changeLabels[change.field])}</strong>
+        {change.excerpt&&<small> · {t(text('परिवर्तित अंश','Excerpt around the change'))}</small>}
+        <dl>
+          <div><dt>{t(text('पहिले','Before'))}</dt><dd lang="ne">{change.before}</dd></div>
+          <div><dt>{t(text('पछि','After'))}</dt><dd lang="ne">{change.after}</dd></div>
+        </dl>
+      </div>):<p className="muted">{t(text('सुधारको अघिल्लो पाठ सार्वजनिक अभिलेखमा उपलब्ध छैन।','The earlier wording is not available in the public record.'))}</p>}
+    </section>):<p>{t(text('यस समाचारमा सुधार गरिएको छ। अघिल्लो पाठ उपलब्ध छैन।','This story has been corrected; the earlier wording is unavailable.'))}</p>}
+  </details>;
+}
+function ReaderEvidence({story}:{story:Story}){
+  const {t,pref}=useEdition();
+  const available=story.sources.flatMap(source=>{const href=safeReaderSource(source);return href?[{source,href}]:[]});
+  const origins=new Set(available.map(({source,href})=>source.outletName?.trim()||new URL(href).hostname));
+  const count=story.sourceCount===1?1:origins.size;
+  const government=available.some(({href})=>{const u=new URL(href);return u.protocol==='https:'&&/(?:^|\.)(?:gov\.np|gov\.uk|gov\.au|gov\.nz|gov|gouv\.fr)$/i.test(u.hostname)});
+  return <aside className="reader-evidence" aria-label={t(text('समाचारको प्रमाण','Evidence at a glance'))}>
+    <strong>{t(text('प्रमाणको आधार','Evidence'))}</strong>
+    <span>{count===1?t(text('एक स्रोत · स्वतन्त्र पुष्टि बाँकी','Single source · not independently confirmed')):count>1?t(text('एकभन्दा बढी प्रकाशकका स्रोत','Sources from multiple publishers')):t(text('स्रोत लिङ्क उपलब्ध छैन','No source link available'))}</span>
+    {government&&<span>{t(text('सरकारी स्रोत समावेश','Government source linked'))}</span>}
+    {Number(story.corroboratedClaimCount)>0&&<span>{numeral(story.corroboratedClaimCount!,pref.neDigits)} {t(text('दाबीलाई स्वतन्त्र स्रोतहरूले समर्थन गरेका छन्','claim(s) supported by independent sources'))}</span>}
+    {available.length>0&&<a href="#story-sources">{t(text('मूल स्रोत हेर्नुहोस्','See original sources'))} ↓</a>}
+  </aside>;
+}
+function ReaderClaims({story}:{story:Story}){
+  const {t}=useEdition();
+  return <section className="reader-section" aria-labelledby="story-facts"><h2 id="story-facts">{t(ui.fact)}</h2>
+    {story.claims.length?<ul className="claims reader-claims">{story.claims.map(claim=>{
+      const evidenceIds=new Set(claim.sourceIds);
+      const links=story.sources.flatMap(source=>{const href=safeReaderSource(source);return href&&evidenceIds.has(source.id)?[{source,href}]:[]}).filter(({href},i,all)=>all.findIndex(x=>x.href===href)===i);
+      return <li key={claim.id}><ClaimChip claim={claim}/><p lang="ne">{claim.text.ne}</p><p className="muted" lang="ne">{claim.explanation.ne}</p>
+        {links.length?<ul className="reader-claim-links" aria-label={t(text('यो दाबीका प्रमाण','Evidence for this claim'))}>{links.map(({source,href})=><li key={source.id}><a href={href} target="_blank" rel="noopener noreferrer" title={source.headline.ne}>{source.outletName||new URL(href).hostname} ↗</a></li>)}</ul>:<small className="muted">{t(text('यस दाबीका लागि छुट्टै स्रोत लिङ्क अभिलेखमा छैन।','No source link is recorded for this claim.'))}</small>}
+      </li>;
+    })}</ul>:<p className="muted">{t(text('यस विश्लेषणमा छुट्टै संरचित दाबी छैन।','No separately structured claims in this analysis.'))}</p>}
+  </section>;
+}
+function Related({story}:{story:Story}){
+  const {lang,t,pref}=useEdition();
+  const load=useCallback((signal:AbortSignal)=>api.stories({category:story.category,pageSize:120},signal),[story.category]);
+  const {state,retry}=useResource(load,()=>false);
+  return <ResourceView state={state} retry={retry}>{page=>{
+    const {timeline,related}=readerStoryGroups(story,page.items);
+    return <>
+      {!!timeline.length&&<section className="article story-reader" aria-labelledby="related-timeline">
+        <h2 id="related-timeline">{t(text('सम्बन्धित घटनाक्रम','Related developments'))}</h2>
+        <p className="muted">{t(text('उही स्रोत वा मिल्दोजुल्दो शीर्षक भएका खबरहरू प्रकाशनक्रममा।','Coverage sharing a source or closely matching headline, in publication order.'))}</p>
+        <ol className="reader-timeline">{[story,...timeline].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)).map(item=><li key={item.id}>
+          <time dateTime={item.date}>{formatNepalPublication(item.date,lang,pref.neDigits)}</time>
+          {item.id===story.id?<strong lang="ne" aria-current="page">{item.headline.ne}</strong>:<Link lang="ne" href={route(lang,'story/'+item.id)}>{item.headline.ne}</Link>}
+        </li>)}</ol>
+      </section>}
+      {!!related.length&&<section aria-labelledby="related-analyses"><div className="section-head"><h2 id="related-analyses">{t(text('सम्बन्धित विश्लेषण','Related analyses'))}</h2></div><div className="story-grid">{related.map(s=><StoryCard key={s.id} story={s} variant="compact"/>)}</div></section>}
+    </>;
+  }}</ResourceView>;
+}
+export function StoryDetail({story}:{story:Story}){
+  const {lang,t,pref,record,toggleSave}=useEdition();
+  const [simple,setSimple]=useState(false),[feedback,setFeedback]=useState('');
+  useEffect(()=>{record(story.id)},[story.id,record]);
+  return <>
+    <article className="article story-reader">
+      <header className="reader-header">
+        <div className="eyebrow">{t(labels[story.category])} <Demo show={story.demo}/>
+          {story.launch?<span className="status-pill">{t(text('प्रारम्भिक सम्पादकीय','Launch editorial'))}</span>:!story.demo&&<span className="status-pill">{story.editorialFormat==='brief'?t(text('संक्षिप्त खबर','Brief')):story.editorialFormat==='article'?t(text('समाचार र विश्लेषण','Report and analysis')):t(text('प्रकाशित','Published'))}</span>}
+          {(story.corrected||!!story.corrections?.length)&&<span className="status-pill">{t(text('सुधार गरिएको','Corrected'))}</span>}
+        </div>
+        <h1 lang="ne">{story.headline.ne}</h1>
+        <div className="meta reader-meta">
+          <span>{t(text('प्रकाशित:','Published:'))} <time dateTime={story.date}>{formatNepalPublication(story.date,lang,pref.neDigits)}</time> {t(text('नेपाल समय (UTC+५:४५)','Nepal time (UTC+5:45)'))}</span>
+          <span>{t(text('एआई मोडेल','AI model'))}: <bdi dir="ltr">{story.editorialCredit||t(story.demo?text('काल्पनिक नमुना','Demo only'):text('अभिलेख उपलब्ध छैन','Not recorded'))}</bdi></span>
+          <button className="chip" aria-pressed={pref.saved.includes(story.id)} onClick={()=>toggleSave(story.id)}>{pref.saved.includes(story.id)?'✓ ':''}{t(text('सुरक्षित','Save'))}</button>
+        </div>
+        {lang==='en'&&<p className="reader-translation muted">{t(text('यो लेख नेपालीमा छ।','This article is in Nepali. English changes the navigation and labels, not the article text.'))} <Link href={articleEditionUrl('/en/story/read/','ne',story.id)} hrefLang="ne" lang="ne">नेपाली संस्करण</Link></p>}
+        <ReaderEvidence story={story}/>
+      </header>
+      <section className="reader-section reader-report" aria-labelledby="story-report"><h2 id="story-report">{t(text('समाचार विवरण','The report'))}</h2>
+        {paragraphs(story.summary.ne).map((p,i)=><p key={i} lang="ne">{p}</p>)}
+      </section>
+      <ReaderCorrections story={story}/>
+      <figure className="story-hero"><Image src={socialImagePath(story)} width={1200} height={630} alt={t(text('विषयअनुसारको सम्पादकीय चित्र','Topic-specific editorial illustration'))} style={{width:'100%',height:'auto'}}/><figcaption>{t(text('सांकेतिक सम्पादकीय चित्र, घटनाको वास्तविक तस्बिर होइन।','Editorial illustration, not a photograph of the event.'))}</figcaption></figure>
+      {story.sections?.length?<section className="longform" lang="ne"><div className="longform-kicker">{t(text('विशेष सम्पादकीय · गहन अध्ययन','Long read · Editorial feature'))}</div>{story.sections.map((section,i)=><section key={i}><h2>{section.heading}</h2><p>{section.body}</p></section>)}</section>:<AnalysisPanel story={story}/>}
+      {!!story.missing.ne.trim()&&<section className="reader-section" aria-labelledby="story-missing"><h2 id="story-missing">{t(ui.missing)}</h2>{paragraphs(story.missing.ne).map((p,i)=><p key={i} lang="ne">{p}</p>)}</section>}
+      {!!story.simple.ne.trim()&&story.simple.ne.trim()!==story.summary.ne.trim()&&<><button className="outline" aria-expanded={simple} onClick={()=>setSimple(!simple)}>{t(text('सरल भाषामा','Explain simply'))}</button>{simple&&<blockquote lang="ne">{story.simple.ne}</blockquote>}</>}
+      <ReaderClaims story={story}/>
+      {!!story.sources.length&&<section className="reader-section" id="story-sources"><h2>{t(text('मूल स्रोत','Original sources'))}</h2><SourceList story={story}/>{story.sources.length>1&&<details><summary>{t(ui.compare)}</summary><CoverageCompare story={story}/></details>}</section>}
+      {!!story.entities.length&&<section className="reader-section"><h2>{t(text('मुख्य विषय','Key entities and topics'))}</h2><div className="chips">{story.entities.map((x,i)=><span className="chip" key={i} lang="ne">{x.ne}</span>)}</div></section>}
+      <div className="reader-section"><StoryShare story={story}/><Link className="outline" href={route(lang,'arena?story='+story.id)}>{t(text('विश्लेषण प्रक्रिया हेर्नुहोस्','View newsroom activity'))} →</Link></div>
+      <section className="reader-section" aria-labelledby="reader-feedback"><h2 id="reader-feedback">{t(text('प्रतिक्रिया','Feedback'))}</h2>
+        <div className="controls">
+          <button className="outline" onClick={()=>{try{localStorage.setItem('feedback-'+story.id,'Helpful');setFeedback(t(text('प्रतिक्रिया यही उपकरणमा सुरक्षित भयो।','Feedback saved on this device only.')))}catch{setFeedback(t(text('प्रतिक्रिया सुरक्षित भएन।','Feedback could not be saved.')))}}}>{t(text('उपयोगी · यस उपकरणमा राख्नुहोस्','Helpful · save on this device'))}</button>
+          {!story.demo&&<a className="outline" href={correctionReportUrl(story,lang)} target="_blank" rel="noopener noreferrer">{t(text('त्रुटि रिपोर्ट गर्नुहोस्','Report an error'))} ↗</a>}
+        </div>
+        {!story.demo&&<p className="muted">{t(text('रिपोर्ट GitHub मा सार्वजनिक हुन्छ। लगइन गरी आफैँ पठाउनुहोस्; व्यक्तिगत वा गोप्य जानकारी नराख्नुहोस्।','Reports are public on GitHub. Sign in and submit it yourself; do not include personal or private information.'))}</p>}
+        <p role="status" className="muted">{feedback}</p>
+      </section>
+    </article>
+    <Related story={story}/>
+  </>;
+}
