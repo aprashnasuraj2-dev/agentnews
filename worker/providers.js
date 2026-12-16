@@ -40,7 +40,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
  const court=purpose.startsWith('court:'),stageHistory=court?history.filter(x=>x.purpose===purpose):history;
  if(history.length>=(court?8:MAX_DURABLE_DISPATCHES)||stageHistory.length>=MAX_DURABLE_DISPATCHES){const e=new Error('bounded inference attempts exhausted');e.code='INFERENCE_ATTEMPT_LIMIT';throw e}
  const rawCandidates=await routeCandidates(env,{requiresTools,max:16}),structuredEditorial=Boolean(validate)&&!requiresTools;
- const providerRank=p=>p==='groq'?0:p==='kilo'?1:p==='nvidia'?2:p==='google'?3:4;
+ const providerRank=p=>p==='nvidia'?0:p==='groq'?1:p==='google'?2:p==='kilo'?3:4;
  const preferred=structuredEditorial?[...rawCandidates].sort((a,b)=>providerRank(a.platform)-providerRank(b.platform)):rawCandidates;
  const candidates=orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
  let dispatched=0,lastError=null;
@@ -57,7 +57,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
   const finish=async result=>{record.status=result;record.latencyMs=Date.now()-start;if(env.__work)await env.DB.prepare('UPDATE newsroom_inference_attempts SET status=?2,finished_at=?3,actual_tokens=?4,latency_ms=?5 WHERE id=?1').bind(attemptId,result,Math.floor(Date.now()/1000),Number(usage.total_tokens)||null,record.latencyMs).run()};
   try{
    const groqOss=route.platform==='groq'&&/gpt-oss/i.test(route.model_id);
-   const payload={model:route.model_id,messages,temperature,...(route.platform==='groq'?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),stream:false,...(jsonSchema&&groqOss&&!requiresTools?{response_format:{type:'json_schema',json_schema:{name:'aalochak_forecast',strict:true,schema:jsonSchema}}}:validate&&!requiresTools&&['groq','google','openrouter'].includes(route.platform)?{response_format:{type:'json_object'}}:{}),...(requiresTools?{tools,tool_choice:'auto',...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(route.platform==='google'?{reasoning_effort:'low'}:groqOss?{reasoning_effort:purpose==='analysis'||purpose==='debate'?'medium':'low'}:{})};
+   const payload={model:route.model_id,messages,temperature,...(route.platform==='groq'?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),stream:false,...(jsonSchema&&groqOss&&!requiresTools&&purpose!=='analysis'?{response_format:{type:'json_schema',json_schema:{name:'aalochak_forecast',strict:true,schema:jsonSchema}}}:validate&&!requiresTools&&['groq','google','openrouter'].includes(route.platform)?{response_format:{type:'json_object'}}:{}),...(requiresTools?{tools,tool_choice:'auto',...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(route.platform==='google'?{reasoning_effort:'low'}:groqOss?{reasoning_effort:'low'}:{})};
    const timeout=AbortSignal.timeout(requestDeadline(purpose)),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
    const res=await fetch(route.base+'/chat/completions',{method:'POST',headers:headers(env,route),body:JSON.stringify(payload),signal:requestSignal});status=res.status;
    if(!res.ok){const raw=(await res.text()).slice(0,route.platform==='google'?8192:700);await failRoute(env,route,lease,{status,response:res,errorText:raw});settled=true;await markRouteFailureUsage(env,route,status,Date.now()-start);retryable=retryableStatus(status);throw new Error('provider_http_'+status)}
@@ -74,9 +74,10 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
    if(!settled){await failRoute(env,route,lease,{status:599,errorText:String(e?.message||e)}).catch(()=>{});await markRouteFailureUsage(env,route,599,Date.now()-start).catch(()=>{});retryable=true}
    lastError=e;await finish(retryable?'retryable_failure':'uncertain_failure').catch(()=>{});decisions.push({provider:route.platform,model:route.model_id,decision:'failed',status,reason:String(e?.message||e).slice(0,140)});
    if(!retryable)throw e;
+   if(status===200)await markRouteFailureUsage(env,route,422,Date.now()-start).catch(()=>{});
    // No artifact has been admitted yet. A lost provider response can have consumed quota;
    // the settled/failed lease accounts for it, and the next attempt is separately budgeted.
-   if(env.__work){await markRejected(env);throw deferred('inference_retry: '+String(e?.message||e).slice(0,110),900)}
+   if(env.__work){await markRejected(env);throw deferred('inference_retry: '+String(e?.message||e).slice(0,110),120)}
   }
  }
  if(env.__work)throw deferred('all_routes_quota_or_cooldown',1800);

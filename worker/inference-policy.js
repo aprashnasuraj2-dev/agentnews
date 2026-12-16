@@ -1,5 +1,5 @@
 // Pure policy: bounded attempts, rotating routes, no reasoning text presented as an answer.
-export const MAX_DURABLE_DISPATCHES=3;
+export const MAX_DURABLE_DISPATCHES=4;
 export function orderRoutes(routes,attempts){
  const used=new Set(attempts.map(x=>x.provider+'\n'+x.model));
  const providers=new Set(attempts.map(x=>x.provider));

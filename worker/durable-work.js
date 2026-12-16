@@ -43,6 +43,7 @@ async function recover(env,t){
 export async function pumpWork(env,preferredType=null,preferredPrefix=null){
  const t=now();await recover(env,t);
  await env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='publication_window_closed',updated_at=?1 WHERE id IN (SELECT id FROM newsroom_work WHERE state='waiting' AND expires_at<=?1 LIMIT 20)").bind(t).run();
+ if(preferredType==='analyze'){const active=await env.DB.prepare("SELECT COUNT(*) n FROM newsroom_work WHERE type='analyze' AND state='leased' AND lease_until>?1").bind(t).first();if(Number(active?.n||0)>=2)return false;}
  const token=crypto.randomUUID(),args=[token,t+840,t];let slot=4,filter='';
  if(preferredType){filter+='AND type=?'+slot+' ';args.push(preferredType);slot++}
  if(preferredPrefix){filter+='AND id LIKE ?'+slot+' ';args.push(preferredPrefix)}
@@ -60,7 +61,7 @@ export async function bindFence(env,operationKey,runId){
 export async function markDispatch(env,route,purpose,estimatedTokens,attemptId){
  const w=env.__work;if(!w)return;
  const results=await env.DB.batch([
- env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3 AND expires_at>?3 AND (SELECT COUNT(*) FROM newsroom_inference_attempts WHERE work_id=?1)<?4 AND (SELECT COUNT(*) FROM newsroom_inference_attempts WHERE work_id=?1 AND purpose=?5)<3").bind(w.id,w.token,now(),purpose.startsWith('court:')?8:3,purpose),
+ env.DB.prepare("UPDATE newsroom_work SET phase='dispatched',updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='before_dispatch' AND lease_until>?3 AND expires_at>?3 AND (SELECT COUNT(*) FROM newsroom_inference_attempts WHERE work_id=?1)<?4 AND (SELECT COUNT(*) FROM newsroom_inference_attempts WHERE work_id=?1 AND purpose=?5)<4").bind(w.id,w.token,now(),purpose.startsWith('court:')?8:4,purpose),
  env.DB.prepare("INSERT INTO newsroom_inference_attempts(id,work_id,provider,model,purpose,started_at,estimated_tokens) SELECT ?3,id,?4,?5,?6,?7,?8 FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased' AND phase='dispatched' AND NOT EXISTS(SELECT 1 FROM newsroom_inference_attempts WHERE work_id=?1 AND status='sent')").bind(w.id,w.token,attemptId,route.platform,route.model_id,purpose,now(),estimatedTokens)
  ]);
  if(!results[0].meta?.changes||!results[1].meta?.changes)throw deferred('work_lease_or_dispatch_limit',3600);
@@ -93,12 +94,12 @@ export async function executeWork(env,message,consume){
   await env.DB.prepare("UPDATE newsroom_work SET state='done',lease_token=NULL,lease_until=NULL,reason=NULL,updated_at=?3 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,now()).run();
  }catch(e){
   const current=await env.DB.prepare("SELECT * FROM newsroom_work WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token).first();if(!current)return;
-  const t=now(),safe=current.phase==='before_dispatch',resumable=safe||!!(await env.DB.prepare('SELECT 1 ok FROM newsroom_checkpoints WHERE work_id=?1').bind(w.id).first()),retry=resumable&&current.attempts<16&&current.expires_at>t+900;
+  const t=now(),safe=current.phase==='before_dispatch',resumable=safe||!!(await env.DB.prepare('SELECT 1 ok FROM newsroom_checkpoints WHERE work_id=?1').bind(w.id).first()),retry=resumable&&current.attempts<16&&current.expires_at>t+120;
   const reason=e?.code==='NEWSROOM_DEFER'||e?.code==='COURT_STAGE_NEXT'?String(e.message).slice(0,100):safe?'interrupted_before_dispatch':resumable?'validated_checkpoint_waiting':'dispatch_or_publication_uncertain';
   const next=e?.code==='INFERENCE_ATTEMPT_LIMIT'?'failed':retry?'waiting':resumable?(current.expires_at<=t+900?'expired':'failed'):'uncertain';
   const stmts=[];
   if(safe&&current.operation_key&&current.run_id)stmts.push(env.DB.prepare("DELETE FROM execution_fences WHERE operation_key=?1 AND run_id=?2 AND state='consumed_or_unknown' AND EXISTS(SELECT 1 FROM newsroom_work WHERE id=?3 AND lease_token=?4 AND state='leased' AND phase='before_dispatch')").bind(current.operation_key,current.run_id,w.id,w.lease_token));
-  stmts.push(env.DB.prepare("UPDATE newsroom_work SET state=?3,reason=?4,due_at=?5,lease_token=NULL,lease_until=NULL,updated_at=?6 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,next,reason,t+(e?.code==='COURT_STAGE_NEXT'?60:retryDelay(current.attempts,e?.retrySeconds)),t));
+  stmts.push(env.DB.prepare("UPDATE newsroom_work SET state=?3,reason=?4,due_at=?5,lease_token=NULL,lease_until=NULL,updated_at=?6 WHERE id=?1 AND lease_token=?2 AND state='leased'").bind(w.id,w.lease_token,next,reason,t+(e?.code==='COURT_STAGE_NEXT'?60:w.type==='analyze'&&String(e?.message||'').startsWith('inference_retry:')?Math.min(600,120*2**Math.min(3,Math.max(0,current.attempts-1))):retryDelay(current.attempts,e?.retrySeconds)),t));
   await env.DB.batch(stmts);
  }
 }

@@ -43,7 +43,7 @@ async function one(env,route,{tool=false}={}){
 }
 export async function qualifyExactRoute(env,{platform,model,checkTools=true,force=false}={}){
   const p=String(platform||''),m=String(model||''),existing=await env.DB.prepare("SELECT status,chat_ok,tools_ok,calls,qualified_at,expires_at,error_code FROM provider_qualifications WHERE platform=?1 AND model_id=?2 AND status='passed' AND chat_ok=1").bind(p,m).first();
-  if(!force&&existing&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
+  if(!force&&existing&&existing.expires_at>Date.now()&&(!checkTools||existing.tools_ok===1))return {status:'passed',provider:p,model:m,calls:0,chatVerified:true,toolCallVerified:existing.tools_ok===1,cached:true,qualifiedAt:existing.qualified_at,expiresAt:existing.expires_at};
   const route=await exactRoute(env,String(platform||''),String(model||''));if(!route)return {status:'refused',code:'ROUTE_NOT_ELIGIBLE',calls:0};
   const started=Date.now(),chat=await one(env,route,{tool:false});let probe=null,calls=chat.calls||0;
   if(calls===0||(existing&&!chat.ok&&(/^HTTP_(429|5\d\d)$/.test(chat.code||'')||!chat.semantic)))return {status:'skipped',provider:p,model:m,code:chat.code,calls,chatVerified:!!existing};
