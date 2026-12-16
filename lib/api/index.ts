@@ -1,7 +1,6 @@
 import {searchAlternatives,matchesSearch} from '../discovery';
 import {rememberArenaTrace} from '../arena-cache';
 import {publicSnapshotCache} from '../public-snapshot-cache';
-import {editorialText,type Page,type Query,type Story,type FunItem,type AgentEvent,type Category,type AgentId,type ClaimStatus} from '../types';
 import {editorialText,type Page,type Query,type Story,type FunItem,type AgentEvent,type Category,type AgentId,type ClaimStatus,type CorrectionField,type PublicCorrection} from '../types';
 
 export const endpoints={stories:'/api/stories',story:'/api/stories/:id',ticker:'/api/ticker',agents:'/api/agents/events',agentProfiles:'/api/agents/profiles',fun:'/api/fun',cartoon:'/api/cartoon/today',archive:'/api/cartoon/archive',outlets:'/api/outlets'} as const;

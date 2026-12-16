@@ -25,6 +25,8 @@ test('multiple republishers or duplicate excerpts do not supply independent corr
  const c={id:'c',url:'https://clone.test/c',author:'',snippet:a.snippet+' A digest shared this verbatim.'};
  const d={id:'d',url:'https://office.test/d',author:'District office',snippet:'The works decision was recorded in the district board minutes. Meeting members approved it after a review.'};
  const picked=selectIndependentCoverage(a,[b,c,d]);
+ const short={...a,author:'',snippet:'Exactly the same short provider excerpt'};
+ assert.equal(selectIndependentCoverage(short,[{...c,snippet:short.snippet}]).length,1);
  assert.deepEqual(picked.map((x:{id:string})=>x.id),['a','d']);
  assert.equal(corroboratedClaimCount([{status:'supported',evidence_ids:['a','a','b']},{status:'supported',evidence_ids:['a','d']},{status:'uncertain',evidence_ids:['a','d']}],picked),1);
 });

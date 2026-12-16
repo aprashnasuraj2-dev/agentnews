@@ -6,9 +6,12 @@ import {editorialText,type Story} from '../lib/types';
 import {projectCorrections} from '../worker/public-corrections.js';
 import {mapLiveStory} from '../lib/api';
 
-const build=(id:string,headline:string,date='2026-12-16T06:00:00Z',url?:string)=>({
- id,category:'health',headline:editorialText(headline),date,demo:false,sources:url?[{id:'src',url}]:[]
-}) as Story;
+const build=(id:string,headline:string,date='2026-12-16T06:00:00Z',url?:string):Story=>({
+ id,category:'health',headline:editorialText(headline),date,demo:false,
+ summary:editorialText(''),analysis:editorialText(''),missing:editorialText(''),impact:editorialText(''),simple:editorialText(''),
+ readMinutes:1,framing:0,confidence:0,sourcing:0,controversy:0,claims:[],entities:[],
+ sources:url?[{id:'src',url,outletId:'test',headline:editorialText(''),frame:editorialText(''),publishedAt:date,demo:false}]:[]
+});
 test('reader keeps a stable story ID across interface languages',()=>{
  assert.equal(articleEditionUrl('/ne/story/read/','en','story_0123456789abcdef0123'),'/en/story/read/?id=story_0123456789abcdef0123');
  assert.equal(articleEditionUrl('/en/story/read/','ne','javascript:alert(1)'),'/ne/story/read/');

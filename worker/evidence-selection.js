@@ -23,10 +23,11 @@ function likelySyndication(a,b){
 }
 export function selectIndependentCoverage(primary,candidates,limit=4){
  const options=[...candidates].sort((a,b)=>String(b.snippet||'').length-String(a.snippet||'').length);
+ const knownOutlet=(a,b)=>a.source_id&&b.source_id&&String(a.source_id).replace(/-(?:ne|en)$/u,'')===String(b.source_id).replace(/-(?:ne|en)$/u,'');
  const kept=[primary];
  for(const row of options){
   if(kept.length>=limit)break;
-  if(!row?.id||!String(row.snippet||'').trim()||kept.some(x=>x.id===row.id||(x.source_id&&x.source_id===row.source_id)||origin(x)===origin(row)||likelySyndication(x,row)))continue;
+  if(!row?.id||!String(row.snippet||'').trim()||kept.some(x=>x.id===row.id||knownOutlet(x,row)||origin(x)===origin(row)||likelySyndication(x,row)))continue;
   kept.push(row);
  }
  return kept;
