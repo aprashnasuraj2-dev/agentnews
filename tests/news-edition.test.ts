@@ -64,3 +64,20 @@ test('an ambiguous legacy headline uses specific reported Nepal context, not pub
   assert.deepEqual(classifyStoryDesk('politics','राष्ट्रपतिले अधिवेशन आह्वान गर्नुभयो',undefined,'नेपालको संविधानको धारा ९३ बमोजिम अनुरोध गरिएको थियो।'),{category:'national',scope:'nepal'});
   assert.deepEqual(classifyStoryDesk('politics','इम्बोस्ड नम्बरप्लेट जडान ठप्प',undefined,'बीबीसी नेपालीले अदालतको फैसलाको प्रतीक्षा भइरहेको रिपोर्ट गरेको छ।'),{category:'politics',scope:'unclassified'});
 });
+
+test('homepage leads rank separately within an inclusive two-hour window, with no older fallback',()=>{
+ const current=story('fresh-ne','नेपालमा नयाँ बस सेवा सञ्चालन','national',0.15);
+ const boundary=story('edge-ne','नेपालमा विपद् राहतको सार्वजनिक प्रतिवेदन','national',2);
+ const expired=story('stale-world','जर्मनीमा नयाँ निर्वाचन घोषणा','international',2+1/3600);
+ const future=story('future-world','फ्रान्समा नयाँ निर्वाचन घोषणा','international',-1/3600);
+ const outlets=['a','b','c'].map(id=>({id,outletId:id,headline:boundary.headline,frame:boundary.summary,publishedAt:boundary.date,demo:false,url:'https://example.org/'+id}));
+ const dated=(article:typeof boundary)=>({...article,sources:outlets.map(s=>({...s,id:article.id+s.id,url:s.url+'/'+article.id,headline:article.headline}))});
+ const stories=[current,dated(boundary),dated(expired),dated(future)];
+ const atCutoff=newspaperFrontPage(stories,now);
+ assert.equal(atCutoff.editions[0].lead?.id,boundary.id);
+ assert.equal(atCutoff.editions[1].lead,null);
+ assert.ok(atCutoff.editions[1].latest.some(s=>s.id===expired.id)||atCutoff.desks.some(d=>d.stories.some(s=>s.id===expired.id)));
+ assert.equal(newspaperFrontPage(stories,now+1).editions[0].lead?.id,current.id);
+ const freshWorld=story('fresh-world','अस्ट्रेलियामा संसदको बैठक','international',0.5);
+ assert.equal(newspaperFrontPage([...stories,freshWorld],now).editions[1].lead?.id,freshWorld.id);
+});
