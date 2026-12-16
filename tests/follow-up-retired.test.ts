@@ -1,7 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+// @ts-expect-error Cloudflare JavaScript modules are intentionally untyped.
 import {onRequest} from '../functions/api/public/[[path]].js';
+// @ts-expect-error Cloudflare JavaScript modules are intentionally untyped.
 import {workSpec} from '../worker/durable-work.js';
+// @ts-expect-error Cloudflare JavaScript modules are intentionally untyped.
 import worker from '../worker/index.js';
 
 test('retired Follow-up Desk cannot read the stored public snapshot or schedule new work',async()=>{
