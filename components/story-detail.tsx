@@ -2,7 +2,7 @@
 import {formatNepalPublication} from '@/lib/article-meta';
 import {api} from '@/lib/api';
 import {labels,route,ui,numeral} from '@/lib/i18n';
-import {articleEditionUrl,correctionReportUrl,readerStoryGroups,safeReaderSource} from '@/lib/reader-trust';
+import {articleEditionUrl,correctionReportUrl,editorialContactUrl,editorialEmail,readerStoryGroups,safeReaderSource} from '@/lib/reader-trust';
 import {text,type CorrectionField,type Story} from '@/lib/types';
 import {socialImagePath} from '@/lib/social-preview.js';
 import {useCallback,useEffect,useState} from 'react';
@@ -136,9 +136,9 @@ export function StoryDetail({story}:{story:Story}){
       <section className="reader-section" aria-labelledby="reader-feedback"><h2 id="reader-feedback">{t(text('प्रतिक्रिया','Feedback'))}</h2>
         <div className="controls">
           <button className="outline" onClick={()=>{try{localStorage.setItem('feedback-'+story.id,'Helpful');setFeedback(t(text('प्रतिक्रिया यही उपकरणमा सुरक्षित भयो।','Feedback saved on this device only.')))}catch{setFeedback(t(text('प्रतिक्रिया सुरक्षित भएन।','Feedback could not be saved.')))}}}>{t(text('उपयोगी · यस उपकरणमा राख्नुहोस्','Helpful · save on this device'))}</button>
-          {!story.demo&&<a className="outline" href={correctionReportUrl(story,lang)} target="_blank" rel="noopener noreferrer">{t(text('त्रुटि रिपोर्ट गर्नुहोस्','Report an error'))} ↗</a>}
+          {!story.demo&&<a className="outline" href={correctionReportUrl(story,lang)}>{t(text('त्रुटि रिपोर्ट गर्नुहोस् (इमेल)','Report an error by email'))}</a>}
         </div>
-        {!story.demo&&<p className="muted">{t(text('रिपोर्ट GitHub मा सार्वजनिक हुन्छ। लगइन गरी आफैँ पठाउनुहोस्; व्यक्तिगत वा गोप्य जानकारी नराख्नुहोस्।','Reports are public on GitHub. Sign in and submit it yourself; do not include personal or private information.'))}</p>}
+        {!story.demo&&<p className="muted">{t(text('इमेलको मस्यौदा खुल्छ, आफैँ पठाउनुपर्छ। सम्पर्क:','This opens an email draft; it isn’t sent automatically. Contact:'))} <a href={editorialContactUrl}>{editorialEmail}</a>.</p>}
         <p role="status" className="muted">{feedback}</p>
       </section>
     </article>

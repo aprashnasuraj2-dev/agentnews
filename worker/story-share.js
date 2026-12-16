@@ -17,7 +17,7 @@ export function shareMetadata(story,canonical){
 export async function renderSharedStory(env,request,ctx){
  const url=new URL(request.url),id=normalizeStoryId(url.searchParams.get('id')||'');
  if(!(/^[\p{L}\p{M}\p{N}_-]{1,180}$/u.test(id))||!['GET','HEAD'].includes(request.method))return env.ASSETS.fetch(request);
- const canonical=url.origin+url.pathname+'?id='+encodeURIComponent(id),key=new Request(canonical+'&appearance=share-v3');
+ const canonical=url.origin+url.pathname+'?id='+encodeURIComponent(id),key=new Request(canonical+'&appearance=share-v4');
  if(request.method==='GET'){const hit=await caches.default.match(key);if(hit)return hit}
  const asset=await env.ASSETS.fetch(request);if(!asset.ok||!asset.headers.get('content-type')?.includes('text/html'))return asset;
  const bundle=await env.PUBLIC_CACHE.get('story:'+id,'json');if(!bundle?.story?.headline_ne||(bundle.story.id!==id&&bundle.story.slug!==id))return asset;

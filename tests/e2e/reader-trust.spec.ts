@@ -26,7 +26,7 @@ test('same article across languages shows claim evidence and correction history 
  await page.getByText('यस समाचारको सुधार अभिलेख',{exact:true}).click();
  await expect(page.getByText('अघिल्लो शीर्षक',{exact:true})).toBeVisible();
  await expect(page.getByText('सम्पादित शीर्षक',{exact:true})).toBeVisible();
- await expect(page.getByRole('link',{name:/त्रुटि रिपोर्ट गर्नुहोस्/})).toHaveAttribute('href',/github\.com\/aprashnasuraj2-dev\/agentnews\/issues\/new\?/);
+ await expect(page.getByRole('link',{name:/त्रुटि रिपोर्ट गर्नुहोस्/})).toHaveAttribute('href',/^mailto:aprashna\.suraj@gmail\.com\?subject=/);
  await page.getByRole('link',{name:'English',exact:true}).click();
  await expect(page).toHaveURL(new RegExp('/en/story/read/?\\?id='+id+'$'));
  await expect(page.getByRole('heading',{name:story.headline_ne})).toBeVisible();
@@ -34,4 +34,14 @@ test('same article across languages shows claim evidence and correction history 
  await expect(page.getByText(/Groq \/ openai\/gpt-oss-120b/)).toBeVisible();
  await expect(page.locator('time').first()).toHaveAttribute('datetime',new Date(story.published_at*1000).toISOString());
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('contact lists a private email address in both languages and no repository report link',async({page})=>{
+ for(const locale of ['ne','en']){
+  await page.goto('/'+locale+'/contact/');
+  const contact=page.getByRole('main');
+  await expect(contact.getByRole('link',{name:'aprashna.suraj@gmail.com',exact:true})).toHaveAttribute('href','mailto:aprashna.suraj@gmail.com');
+  await expect(contact.locator('a[href*="github.com"]')).toHaveCount(0);
+  await expect(contact.getByRole('textbox')).toHaveCount(0);
+ }
 });
