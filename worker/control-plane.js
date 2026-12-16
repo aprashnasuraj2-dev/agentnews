@@ -104,7 +104,7 @@ function modelScore(row,requiresTools){
   return score;
 }
 async function readRoutes(env,requiresTools){
-  const sql="SELECT m.platform,m.model_id,m.display_name,m.free_eligible,m.supports_tools,m.tools_qualified,m.context_window,m.rpm_limit,m.rpd_limit,m.tpm_limit,m.tpd_limit,m.verification_basis,m.failure_count,q.chat_ok,q.tools_ok,q.expires_at FROM provider_models m JOIN provider_qualifications q ON q.platform=m.platform AND q.model_id=m.model_id WHERE m.enabled=1 AND m.free_eligible=1 AND q.status='passed' AND q.chat_ok=1 AND q.expires_at>?"+(requiresTools?" AND m.supports_tools=1 AND m.tools_qualified=1 AND q.tools_ok=1":"")+" ORDER BY m.platform,m.model_id LIMIT 180";
+  const sql="SELECT m.platform,m.model_id,m.display_name,m.free_eligible,m.supports_tools,m.tools_qualified,m.context_window,m.rpm_limit,m.rpd_limit,m.tpm_limit,m.tpd_limit,m.verification_basis,m.failure_count,q.chat_ok,q.tools_ok,q.expires_at FROM provider_models m JOIN provider_qualifications q ON q.platform=m.platform AND q.model_id=m.model_id WHERE m.enabled=1 AND m.free_eligible=1 AND q.status='passed' AND q.chat_ok=1 AND q.expires_at>?1 AND NOT EXISTS(SELECT 1 FROM provider_cooldowns c WHERE c.platform=m.platform AND c.model_id=m.model_id AND c.expires_at_ms>?1)"+(requiresTools?" AND m.supports_tools=1 AND m.tools_qualified=1 AND q.tools_ok=1":"")+" ORDER BY m.platform,m.model_id LIMIT 180";
   const rows=(await env.DB.prepare(sql).bind(Date.now()).all()).results;
   return rows.map(r=>{const d=PROVIDERS[r.platform];return {...r,base:d?.base,secret:d?.secret,extraHeaders:d?.extraHeaders||null,providerRpm:r.platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d?.rpm,providerHourCap:d?.hourly||null,maxConcurrent:d?.maxConcurrent||1,activeMinutes:r.platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d?.activeMinutes||60)}}).filter(r=>r.base&&available(env,r.platform,r.model_id)&&!(r.platform==='nvidia'&&nptMinute()>=r.activeMinutes)).map(r=>r.platform==='google'?{...r,...googleLimits(env,r)}:r).sort((a,b)=>modelScore(b,requiresTools)-modelScore(a,requiresTools));
 }
@@ -174,6 +174,14 @@ export async function markRouteSuccess(env,route,usage,status=200,latencyMs=0){
     env.DB.prepare("DELETE FROM provider_cooldowns WHERE platform=?1 AND model_id=?2 AND source='heuristic'").bind(route.platform,route.model_id),
     env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,prompt_tokens,completion_tokens,failures,last_status,last_latency_ms) VALUES(?1,?2,1,?3,?4,0,?5,?6) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,prompt_tokens=prompt_tokens+excluded.prompt_tokens,completion_tokens=completion_tokens+excluded.completion_tokens,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,start,prompt,completion,status,latencyMs)
   ]);
+}
+// Successful HTTP transport is not successful editorial inference. Cool a model
+ // after three consecutive locally rejected responses, preserving paid/free caps.
+export function semanticCooldownMs(failures){return failures>=3?Math.min(3600000,600000*2**Math.min(3,failures-3)):0}
+export async function markSemanticFailure(env,route,reason){
+ const t=Date.now(),row=await env.DB.prepare("UPDATE provider_models SET failure_count=failure_count+1,last_failure_at=?3 WHERE platform=?1 AND model_id=?2 RETURNING failure_count").bind(route.platform,route.model_id,t).first();
+ const delay=semanticCooldownMs(Number(row?.failure_count)||0);
+ if(delay)await env.DB.prepare("INSERT INTO provider_cooldowns(platform,model_id,expires_at_ms,source,reason,hit_count,set_at_ms) VALUES(?1,?2,?3,'heuristic',?4,1,?5) ON CONFLICT(platform,model_id) DO UPDATE SET expires_at_ms=MAX(provider_cooldowns.expires_at_ms,excluded.expires_at_ms),source=excluded.source,reason=excluded.reason,hit_count=provider_cooldowns.hit_count+1,set_at_ms=excluded.set_at_ms").bind(route.platform,route.model_id,t+delay,'editorial:'+String(reason).slice(0,100),t).run();
 }
 export async function markRouteFailureUsage(env,route,status=599,latencyMs=0){
   const start=Math.floor(nowMs()/3_600_000)*3_600;

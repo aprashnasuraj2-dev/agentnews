@@ -1,5 +1,5 @@
 /* eslint-disable */
-import {PROVIDERS,routeCandidates,admitRoute,settleRoute,failRoute,markRouteSuccess,markRouteFailureUsage,catalogStatus} from './control-plane.js';
+import {PROVIDERS,routeCandidates,admitRoute,settleRoute,failRoute,markRouteSuccess,markRouteFailureUsage,markSemanticFailure,catalogStatus} from './control-plane.js';
 
 import {deferred,markDispatch,markRejected} from './durable-work.js';
 import {MAX_DURABLE_DISPATCHES,orderRoutes,requestDeadline,retryableStatus,estimateInputTokens} from './inference-policy.js';
@@ -75,7 +75,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
    if(!settled){await failRoute(env,route,lease,{status:599,errorText:String(e?.message||e)}).catch(()=>{});await markRouteFailureUsage(env,route,599,Date.now()-start).catch(()=>{});retryable=true}
    lastError=e;await finish(retryable?'retryable_failure':'uncertain_failure').catch(()=>{});decisions.push({provider:route.platform,model:route.model_id,decision:'failed',status,reason:String(e?.message||e).slice(0,140)});
    if(!retryable)throw e;
-   if(status===200)await markRouteFailureUsage(env,route,422,Date.now()-start).catch(()=>{});
+   if(status===200){await markRouteFailureUsage(env,route,422,Date.now()-start).catch(()=>{});await markSemanticFailure(env,route,String(e?.message||e)).catch(()=>{});}
    // No artifact has been admitted yet. A lost provider response can have consumed quota;
    // the settled/failed lease accounts for it, and the next attempt is separately budgeted.
    if(env.__work){await markRejected(env);throw deferred('inference_retry: '+String(e?.message||e).slice(0,110),120)}

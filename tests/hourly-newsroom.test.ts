@@ -17,3 +17,9 @@ test('editorial gate catches source headline and pasted long prose but allows pa
  const original='चीनसँगका प्रमुख व्यापारिक नाका अवरुद्ध हुँदा आयात प्रभावित बनेको अवस्थामा तातोपानी नाका आजदेखि खुल्ने भएको छ';
  assert.equal(copiedEditorialProse(original,[original]),true);
 });
+// @ts-expect-error Worker plain JS
+import {semanticCooldownMs} from '../worker/control-plane.js';
+test('repeated invalid editorial responses trigger bounded circuit breaker',()=>{
+ assert.equal(semanticCooldownMs(2),0);assert.equal(semanticCooldownMs(3),600000);
+ assert.equal(semanticCooldownMs(4),1200000);assert.equal(semanticCooldownMs(99),3600000);
+});
