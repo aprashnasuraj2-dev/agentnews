@@ -40,3 +40,5 @@
 }
 @media(max-width:340px){.compact :global(.tagline){font-size:.6rem;}}
 @media(max-width:520px){.dateline :global(.utility-inner){flex-wrap:wrap;white-space:normal;overflow:visible;gap:.12rem .7rem;padding-block:.1rem;}}
+
+.utilityActions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.25rem .6rem}

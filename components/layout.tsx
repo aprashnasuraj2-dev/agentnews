@@ -10,6 +10,7 @@ import {labels,route,ui} from '@/lib/i18n';
 import {dates} from '@/lib/dates';
 import {LanguageSwitcher} from './article-edition-switch';
 import {BRAND_NAME} from '@/lib/brand.js';
+import {InstallAppLink} from './install-app';
 import masthead from './masthead.module.css';
 const t=text;
 function Wordmark(){return <span className={masthead.identity}><svg viewBox="0 0 100 100" className={masthead.mark} aria-hidden="true"><rect width="100" height="100" rx="20" fill="#101d31"/><path d="M18 57l21-26 13 15 13-22 17 33" fill="none" stroke="#f7f4ed" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/><path d="M23 71h54m-54 11h32" stroke="#ff7890" strokeWidth="6" strokeLinecap="round"/></svg><span className={masthead.name}>{BRAND_NAME}</span></span>}
@@ -18,7 +19,7 @@ function UtilityBar(){
  const {lang,pref,t:tr}=useEdition();
  const now=useSyncExternalStore(subscribeClock,clock,()=>Date.UTC(2026,11,16));
  const d=dates(new Date(now),lang,pref.neDigits);
- return <div className={'utility '+masthead.dateline}><div className="shell utility-inner"><span>{d.bs} {tr(t('वि.सं.','BS'))} <span aria-hidden="true">·</span> {d.ad}</span><Link href={route(lang,'methodology')}>{tr(t('सम्पादकीय विधि','Editorial standards'))}</Link></div></div>;
+ return <div className={'utility '+masthead.dateline}><div className="shell utility-inner"><span>{d.bs} {tr(t('वि.सं.','BS'))} <span aria-hidden="true">·</span> {d.ad}</span><div className={masthead.utilityActions}><Link href={route(lang,'methodology')}>{tr(t('सम्पादकीय विधि','Editorial standards'))}</Link><InstallAppLink/></div></div></div>;
 }
 function LiveTicker(){const {lang,t:tr}=useEdition();const load=useCallback((signal:AbortSignal)=>api.stories({pageSize:4},signal),[]);const {state}=useResource(load,()=>false);const rows=state.status==='success'&&state.data.items.length?state.data.items:[];return <div className="ticker shell"><b>{rows.length?tr(t('ताजा विश्लेषण','Latest analyses')):tr(t('समाचारकक्ष','Newsroom'))}</b>{rows.length?rows.map(s=><Link key={s.id} href={route(lang,'story/'+s.id)}><span lang="ne">{s.headline.ne}</span></Link>):<span className="muted">{tr(t('प्रकाशित प्रत्यक्ष विश्लेषणको प्रतीक्षा।','Waiting for live published analyses.'))}</span>}</div>}
 export function Masthead(){
