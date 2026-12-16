@@ -1,40 +1,82 @@
 'use client';
-import {useEffect,useId,useRef,useState,type RefObject} from 'react';
-import {roles,lanes,workflowFrame,TRANSFER} from '@/lib/arena-workflow';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {NewsroomPainter} from '@/engine/arena/newsroom-painter';
+import {profiles,rooms,headwearNames,sceneFrame,recordedScenario,nextNewsSlot,type RoleId,type RoomId,type SceneFrame,type RecordedEvent} from '@/engine/arena/newsroom-model';
 export type JournalEvent={id:number;run:string;seq:number;agent:string;stage:string;message:string;at:number;kind:string};
 export type PendingWork={id:string;type:string;agent:string;state:string;due_at:number;reason:string|null};
-export function recordedEdges(events:JournalEvent[]){const last=new Map<string,JournalEvent>();const edges:{from:string;to:string;id:number}[]=[];for(const e of [...events].sort((a,b)=>a.at-b.at||a.id-b.id)){const p=last.get(e.run);if(p&&p.seq+1===e.seq&&p.agent!==e.agent&&roles.some(r=>r.id===p.agent)&&roles.some(r=>r.id===e.agent))edges.push({from:p.agent,to:e.agent,id:e.id});last.set(e.run,e)}return edges}
-const station=(id:string)=>roles.find(r=>r.id===id)!;
-const glyphs:Record<string,string>={source:'M3 5h18v14H3z M3 12h5l2 3h4l2-3h5',write:'M4 20l4-1L20 7l-4-4L4 15z M13 6l5 5',chart:'M3 20V4 M3 20h18 M7 16l4-5 4 2 5-7',check:'M4 4h16v16H4z M8 12l3 3 5-6',search:'M15 15l5 5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0',spark:'M12 2l2 7 7 3-7 2-2 8-2-8-7-2 7-3z',image:'M3 4h18v16H3z M3 17l6-6 5 5 3-3 4 4 M15 8h1',scale:'M12 3v18 M6 21h12 M4 7h16 M6 7l-4 7h8z M18 7l-4 7h8z',publish:'M4 5h16v14H4z M7 9h10 M7 13h6 M7 16h10'};
-function points(a:{x:number;y:number},b:{x:number;y:number}){const m=(a.y+b.y)/2;return [[a.x,a.y-10],[a.x,m-10],[b.x,m-10],[b.x,b.y-10]]}
-function path(a:{x:number;y:number},b:{x:number;y:number}){const p=points(a,b);return 'M'+p[0].join(' ')+' C'+p.slice(1).map(v=>v.join(' ')).join(' ')}
-function position(a:{x:number;y:number},b:{x:number;y:number},t:number){const p=points(a,b),u=1-t;return [0,1].map(i=>u*u*u*p[0][i]+3*u*u*t*p[1][i]+3*u*t*t*p[2][i]+t*t*t*p[3][i])}
-function useLocalClock(ref:RefObject<HTMLDivElement|null>){
- const [elapsed,setElapsed]=useState(0),[visible,setVisible]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false);
- useEffect(()=>{const media=matchMedia('(prefers-reduced-motion: reduce)');const change=()=>setReduced(media.matches);change();media.addEventListener('change',change);const visibility=()=>setHidden(document.hidden);visibility();document.addEventListener('visibilitychange',visibility);const observer=new IntersectionObserver(entries=>setVisible(entries.some(e=>e.isIntersecting)),{threshold:.03});if(ref.current)observer.observe(ref.current);return()=>{observer.disconnect();media.removeEventListener('change',change);document.removeEventListener('visibilitychange',visibility)}},[ref]);
- useEffect(()=>{if(!visible||reduced||hidden)return;let last=performance.now();const timer=setInterval(()=>{const now=performance.now(),dt=Math.min(.3,(now-last)/1000);last=now;setElapsed(n=>n+dt)},80);return()=>clearInterval(timer)},[visible,reduced,hidden]);return {elapsed,paused:!visible||reduced||hidden,reduced}
-}
-export function NewsroomFloor({ne,headline,courtOnly=false}:{ne:boolean;headline?:string;courtOnly?:boolean}){
- const ref=useRef<HTMLDivElement>(null),uid=useId().replace(/:/g,'');const {elapsed,paused,reduced}=useLocalClock(ref);
- const selected=courtOnly?lanes.filter(l=>l.id==='court'):lanes,frames=selected.map(l=>({...l,frame:workflowFrame(l.steps,elapsed+l.offset+TRANSFER)})),n=(id:string)=>ne?station(id).ne:station(id).en;
- const graph=selected.flatMap(l=>l.steps.map((s,i)=>[l.steps[(i+l.steps.length-1)%l.steps.length].role,s.role] as const));
- return <div ref={ref} className={'news-floor local-floor '+(paused?'floor-suspended':'')} data-network="none" data-step={frames[0].frame.index}>
- <div className="floor-topline"><span className="floor-label"><i/>{ne?'समाचार तयार हुने प्रक्रिया':'How news is prepared'}</span></div>
- <svg className="floor-map" viewBox="0 0 360 475" role="img" aria-label={ne?'समाचार तयार गर्ने एजेन्टहरूको भूमिका':'Illustrated AI newsroom roles'}>
- <defs><pattern id={uid+'grid'} width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#7297b5" strokeOpacity=".13" strokeWidth=".6"/></pattern></defs>
- <rect width="360" height="475" rx="8" fill="#0d1c2b"/><rect width="360" height="475" fill={'url(#'+uid+'grid)'}/>
- {[65,176,287,398].map((y,i)=><g key={y}><rect x="7" y={y-42} width="346" height="104" rx="12" fill={i===3?'#2c2435':'#153047'} fillOpacity=".32" stroke="#7195af" strokeOpacity=".13"/><path d={'M14 '+(y+63)+'H346'} stroke="#637e96" strokeOpacity=".28" strokeDasharray="2 7"/></g>)}
- <g fill="none" stroke="#6b8ca7" strokeOpacity=".24" strokeDasharray="3 6">{graph.map(([a,b],i)=><path key={i} d={path(station(a),station(b))}/>)}</g>
- {frames.map(({id,frame})=>{const a=station(frame.previous.role),b=station(frame.step.role),transfer=frame.phase==='transfer'&&!reduced,pos=position(a,b,frame.progress);return <g key={id}><ellipse cx={b.x} cy={b.y-7} rx="44" ry="41" fill={b.c} opacity=".06"/><path d={path(a,b)} stroke={b.c} strokeWidth={transfer?2.3:1} opacity={transfer?.95:.24} fill="none" strokeDasharray="5 5" className={transfer?'floor-dash':''}/>{transfer&&<g className="floor-packet" data-packet={id} transform={'translate('+pos.join(' ')+')'}><rect x="-10" y="-7" width="20" height="14" rx="2.5" fill={b.c} stroke="#fff0c8"/><path d="M-6 -3H6M-6 0H3M-6 3H0" stroke="#17283a" strokeWidth="1.2"/></g>}</g>})}
- {roles.map(r=>{const work=frames.some(f=>f.frame.step.role===r.id&&(f.frame.phase==='work'||reduced)),send=frames.some(f=>f.frame.previous.role===r.id&&f.frame.phase==='transfer'&&!reduced),receive=frames.some(f=>f.frame.step.role===r.id&&f.frame.phase==='transfer'&&!reduced),on=work||send||receive;return <g key={r.id} transform={'translate('+r.x+' '+r.y+')'} data-agent={r.id} data-state={work?'local-work':send?'sending':receive?'receiving':'waiting'} style={{color:r.c}} className={'floor-station '+(on?'local-on':'')}>
- <title>{n(r.id)}</title><ellipse cy="17" rx="35" ry="13" fill="#06131e" opacity=".8"/><path d="M-35 7L-15 -5 35 7 14 25 -35 12Z" fill="#24435a" stroke={r.c} strokeOpacity=".45"/><path d="M-35 12L14 25 35 7V14L14 31 -35 19Z" fill="#142b3d" stroke="#38576c" strokeWidth=".7"/>
- {on&&<circle cy="-7" r="33" stroke={r.c} fill="none" strokeWidth="1.7" className="agent-work-ring floor-ring"/>}
- <g className={'floor-bot '+(work?'busy':'')}><path d="M-10 -4V9Q0 15 10 9V-4" fill="#203d52" stroke={r.c}/><rect x="-16" y="-28" width="32" height="26" rx="8" fill={on?'#334b55':'#1a3349'} stroke={r.c} strokeWidth={on?1.8:1}/><path d="M0 -28V-34" stroke={r.c}/><circle cy="-35" r="2" fill={r.c}/><g className="floor-eyes"><circle cx="-6" cy="-18" r="2.3" fill={r.c}/><circle cx="6" cy="-18" r="2.3" fill={r.c}/></g><path d="M-4 -10H4" stroke={r.c} strokeLinecap="round"/><path className="floor-arm arm-left" d="M-10 0L-22 8 -14 13" fill="none" stroke={r.c} strokeWidth="2" strokeLinecap="round"/><path className="floor-arm arm-right" d="M10 0L22 8 15 13" fill="none" stroke={r.c} strokeWidth="2" strokeLinecap="round"/></g>
- <g transform="translate(-29 -3)"><path d="M0 0L13 4V18L0 14Z" fill="#0f2334" stroke={r.c} strokeWidth=".9"/><g className={'floor-screen '+(work?'busy':'')} stroke={r.c} strokeWidth=".9"><path d="M2 4L10 7M2 7L8 9M2 10L10 13"/></g></g><g transform="translate(18 0) scale(.58)"><path d={glyphs[r.glyph]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></g><circle cx="29" cy="-22" r="3.5" fill={on?r.c:'#567087'}/>
- <text y="43" fill="#edf2f6" textAnchor="middle" fontWeight="650" fontSize="12">{n(r.id)}</text><text y="55" fill={on?r.c:'#a8bed0'} textAnchor="middle" fontSize="9">{send?(ne?'पठाउँदै':'SENDING'):receive?(ne?'प्राप्त गर्दै':'RECEIVING'):work?(ne?'कार्यरत':'PROCESSING'):(ne?'प्रतीक्षा':'STANDBY')}</text></g>})}
- </svg>
- <div className="local-queues">{frames.map(l=>{const f=l.frame,transfer=f.phase==='transfer'&&!reduced;return <div key={l.id} className="local-handoff" data-lane={l.id} data-phase={transfer?'handoff':'work'}><div><span className="floor-focus-tag">{ne?l.ne:l.en}</span><strong>{transfer?n(f.previous.role)+' → '+n(f.step.role):n(f.step.role)+' · '+(ne?f.step.ne:f.step.en)}</strong><p>{ne?'अर्को चरण':'Next'}: {n(f.next.role)}</p></div><span className="local-document">{ne?({RSS:'स्रोत',DRAFT:'मस्यौदा',CONTEXT:'सन्दर्भ',EVIDENCE:'प्रमाण',REVIEW:'समीक्षा',EDITION:'प्रकाशन',BRIEF:'विषय',POEM:'कविता',SATIRE:'व्यङ्ग्य',ART:'चित्र',CASE:'तर्क',CHALLENGE:'प्रतिप्रश्न',RESPONSE:'जवाफ',CLOSING:'प्रतिवाद',JUDGMENT:'निर्णय'} as Record<string,string>)[f.step.doc]||'सामग्री':f.step.doc}</span></div>})}</div>
- {headline&&<p className="floor-legend">{ne?'समाचार सन्दर्भ':'Story context'}: {headline}</p>}
- <p className="floor-legend">{ne?'समाचार तयार हुने प्रक्रियाको उदाहरणात्मक प्रस्तुति।':'An illustrated view of how the newsroom prepares content.'}</p>
+export function recordedEdges(events:JournalEvent[]){const last=new Map<string,JournalEvent>();const edges:{from:string;to:string;id:number}[]=[];for(const e of [...events].sort((a,b)=>a.at-b.at||a.id-b.id)){const p=last.get(e.run);if(p&&p.seq+1===e.seq&&p.agent!==e.agent&&p.agent in profiles&&e.agent in profiles)edges.push({from:p.agent,to:e.agent,id:e.id});last.set(e.run,e)}return edges}
+const deskIds=['news','creative','court'] as const;
+type Mode='illustration'|'recorded';
+const emptyEvents:readonly RecordedEvent[]=[];
+function roleState(frame:SceneFrame,id:RoleId,ne:boolean){if(frame.phase==='transfer'&&frame.from===id)return ne?'हस्तान्तरण':'Handing off';if(frame.phase==='transfer'&&frame.to===id)return ne?'प्राप्ति':'Receiving';if(frame.phase==='work'&&frame.to===id)return ne?'कार्य चरण':'Current step';return ne?'प्रतीक्षा':'Standby'}
+function roleLabel(id:RoleId,ne:boolean){return profiles[id].name[ne?'ne':'en']}
+function nptTime(ms:number){return new Date(ms+20700000).toISOString().slice(11,16)}
+export function NewsroomFloor({ne,headline,courtOnly=false,events=emptyEvents,traceHeadline,traceTime,mini=false}:{ne:boolean;headline?:string;courtOnly?:boolean;events?:readonly RecordedEvent[];traceHeadline?:string;traceTime?:number;mini?:boolean}){
+ const lang=ne?'ne':'en',defaultRoom=courtOnly?'court':'news';
+ const [room,setRoom]=useState<RoomId>(defaultRoom),[mode,setMode]=useState<Mode>('illustration'),[playing,setPlaying]=useState(true),[selected,setSelected]=useState<RoleId|null>(null),[revision,setRevision]=useState(0);
+ const [view,setView]=useState(()=>sceneFrame(defaultRoom,0)),[schedule,setSchedule]=useState(''),[reducedMotion,setReducedMotion]=useState(false),[canvasFailed,setCanvasFailed]=useState(false);
+ const stage=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),elapsed=useRef(0);
+ const recorded=useMemo(()=>recordedScenario(events,room),[events,room]),replay=mode==='recorded'?recorded:null,actualMode=!!replay;
+ const lastFrameKey=useRef('');
+ function reset(nextRoom:RoomId=room,nextMode:Mode=mode){const nextRecorded=nextMode==='recorded'?recordedScenario(events,nextRoom):null;elapsed.current=0;lastFrameKey.current='';setRoom(nextRoom);setMode(nextRecorded?'recorded':'illustration');setSelected(null);setView(sceneFrame(nextRoom,0,nextRecorded));setRevision(n=>n+1);setPlaying(!reducedMotion)}
+ function advance(){const f=sceneFrame(room,elapsed.current,replay);elapsed.current=f.finished?0:f.end+.025;setView(sceneFrame(room,elapsed.current,replay));setPlaying(false);setRevision(n=>n+1)}
+ useEffect(()=>{
+  const element=canvas.current,container=stage.current;if(!element||!container)return;
+  let painter:NewsroomPainter;try{painter=new NewsroomPainter(element,room,lang,container.clientWidth<610)}catch{const id=requestAnimationFrame(()=>setCanvasFailed(true));return()=>cancelAnimationFrame(id)}
+  let disposed=false,visible=false,raf=0,last=0,lastDraw=0,slowFrames=0,downgraded=false,lastWidth=0;
+  const media=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const draw=(force=false)=>{if(disposed)return;const f=sceneFrame(room,elapsed.current,replay);painter.draw(f,elapsed.current,selected,media.matches);if(force||f.key!==lastFrameKey.current){lastFrameKey.current=f.key;setView(f)}};
+  const loop=(time:number)=>{raf=0;if(disposed||!visible||document.hidden||media.matches||!playing){last=0;return}if(!last)last=time;const frameDelta=time-last;const interval=container.clientWidth<610?1000/24:1000/30;
+   if(time-lastDraw>=interval-.6){elapsed.current+=Math.min(.15,Math.max(0,frameDelta/1000));last=time;lastDraw=time;const start=performance.now();draw();const cost=performance.now()-start;if(cost>18)slowFrames++;else slowFrames=Math.max(0,slowFrames-1);
+    if(slowFrames>20&&!downgraded){downgraded=true;painter.resize(container.clientWidth,container.clientWidth<610,.9);draw(true)}
+    if(replay&&sceneFrame(room,elapsed.current,replay).finished){setPlaying(false);return}
+   }
+   raf=requestAnimationFrame(loop)
+  };
+  const reconcile=()=>{if(disposed)return;if(visible&&!document.hidden&&playing&&!media.matches){if(!raf){last=0;lastDraw=0;raf=requestAnimationFrame(loop)}}else{if(raf)cancelAnimationFrame(raf);raf=0;last=0}container.dataset.motion=visible&&!document.hidden&&playing&&!media.matches?'moving':'paused'};
+  const resize=()=>{if(disposed)return;const width=container.clientWidth;if(width<=0||Math.abs(width-lastWidth)<1)return;lastWidth=width;container.dataset.layout=width<610?'compact':'wide';painter.resize(width,width<610,downgraded ? .9 : Math.min(window.devicePixelRatio||1,1.5));draw(true)};
+  const onMedia=()=>{setReducedMotion(media.matches);if(media.matches)setPlaying(false);draw(true);reconcile()};
+  const onVisibility=()=>{reconcile()};
+  const observer=new IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)draw(true);reconcile()},{threshold:.03});
+  const ro=new ResizeObserver(resize);observer.observe(container);ro.observe(container);
+  media.addEventListener('change',onMedia);document.addEventListener('visibilitychange',onVisibility);
+  // Initial and resize draws are allowed when paused; no animation callback runs offscreen.
+  const initial=requestAnimationFrame(()=>{if(disposed)return;resize();onMedia();if(document.fonts)void document.fonts.ready.then(()=>{if(!disposed)draw(true)})});
+  return()=>{disposed=true;cancelAnimationFrame(initial);if(raf)cancelAnimationFrame(raf);observer.disconnect();ro.disconnect();media.removeEventListener('change',onMedia);document.removeEventListener('visibilitychange',onVisibility)}
+ },[room,lang,playing,revision,replay,selected]);
+ useEffect(()=>{let visible=false,timer=0;const tick=()=>{if(document.hidden||!visible)return;const now=Date.now(),next=nextNewsSlot(now);const delta=Math.max(0,Math.ceil((next-now)/1000));setSchedule(nptTime(next)+' NPT · '+String(Math.floor(delta/60)).padStart(2,'0')+':'+String(delta%60).padStart(2,'0'))};const reconcile=()=>{if(visible&&!document.hidden){tick();if(!timer)timer=window.setInterval(tick,1000)}else if(timer){clearInterval(timer);timer=0}};const io=new IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);reconcile()},{threshold:.01});if(stage.current)io.observe(stage.current);document.addEventListener('visibilitychange',reconcile);return()=>{io.disconnect();clearInterval(timer);document.removeEventListener('visibilitychange',reconcile)}},[]);
+ const focusId=selected||view.to,focus=profiles[focusId],status=view.phase==='rest'?view.outcome[lang]:view.step.action[lang];
+ const currentHeadline=actualMode?traceHeadline:headline;
+ return <div className={'news-floor local-floor charikot-floor'+(mini?' charikot-mini':'')} data-network="none" data-step={view.key} data-mode={actualMode?'recorded':'illustration'}>
+  <div className="charikot-room-header">
+   <div><span className="charikot-kicker">{ne?'चरिकोट · दोलखा':'CHARIKOT · DOLAKHA'}</span><strong>{rooms[room].name[lang]}</strong></div>
+   <span className={'charikot-mode '+(actualMode?'recorded':'')}>{actualMode?(ne?'अभिलेखित पुनःप्रदर्शन':'Recorded replay'):(ne?'सांकेतिक कार्यप्रवाह':'Illustrative workflow')}</span>
+  </div>
+  {!courtOnly&&<div className="charikot-tabs" role="group" aria-label={ne?'समाचारकक्ष छनोट':'Choose newsroom desk'}>{deskIds.map(id=><button type="button" key={id} aria-pressed={room===id} onClick={()=>reset(id,'illustration')}>{rooms[id].name[lang]}</button>)}</div>}
+  <div ref={stage} className="charikot-stage" data-motion="paused">
+    <canvas ref={canvas} width={1000} height={620} className="charikot-canvas" role="img" aria-label={ne?'गौरीशंकर हिमाल र दोलखा भीमेश्वरको सांकेतिक दृश्यसँगै नेपाली पहिरनमा सम्पादकीय एजेन्टहरू कार्यरत देखाइएको समाचारकक्ष।':'Illustrated Charikot newsroom with a Gaurishankar Himalayan panorama, Dolakha Bhimeshwar courtyard and agents in traditional Nepali headwear.'}/>
+    {canvasFailed&&<div className="charikot-canvas-fallback">{ne?'दृश्य उपलब्ध छैन। तलको कार्यप्रवाह हेर्नुहोस्।':'The visual is unavailable. Follow the workflow below.'}</div>}
+  </div>
+  <div className="charikot-landmarks"><span>{ne?'गौरीशंकर हिमाल':'Gaurishankar Himal'}</span><span>{ne?'दोलखा भीमेश्वर':'Dolakha Bhimeshwar'}</span></div>
+  <div className="charikot-task">
+   <div className="charikot-task-top"><span>{view.scenario[lang]}</span><span>{view.completed}/{view.total} {ne?'चरण':'steps'}</span></div>
+   <div className="charikot-progress" aria-hidden="true">{Array.from({length:view.total},(_,i)=><i key={i} data-complete={i<view.completed} data-active={i===view.completed&&view.phase!=='rest'}/>)}</div>
+   <div className="charikot-action">
+    {view.phase==='transfer'&&view.from?<><span className="charikot-handoff" data-packet="handoff"><span>{roleLabel(view.from,ne)}</span><span aria-hidden="true">→</span><span>{roleLabel(view.to,ne)}</span></span><span className="charikot-doc">{view.step.document[lang]}</span></>:<strong>{view.phase==='rest'?(ne?'समीक्षा चक्र सम्पन्न':'Review sequence complete'):roleLabel(view.to,ne)}</strong>}
+   </div>
+   <p lang={actualMode?'ne':lang}>{status}</p>
+   {currentHeadline&&<p className="charikot-story" lang="ne">{currentHeadline}</p>}
+  </div>
+  <div className="charikot-controls" role="group" aria-label={ne?'कार्यप्रवाह नियन्त्रण':'Workflow controls'}>
+    <button type="button" onClick={()=>{if(reducedMotion){advance();return}if(view.finished){reset(room,mode);return}setPlaying(v=>!v)}}>{reducedMotion?(ne?'अर्को चरण':'Step'):playing?(ne?'रोक्नुहोस्':'Pause'):(ne?'चलाउनुहोस्':'Play')}</button>
+    {!reducedMotion&&<button type="button" onClick={advance}>{ne?'अर्को चरण':'Next step'}</button>}
+    <button type="button" onClick={()=>reset()}>{ne?'फेरि सुरु':'Restart'}</button>
+    {recorded&&<button type="button" aria-pressed={actualMode} onClick={()=>reset(room,actualMode?'illustration':'recorded')}>{actualMode?(ne?'उदाहरण हेर्नुहोस्':'Show illustration'):(ne?'अभिलेख हेर्नुहोस्':'Replay recorded work')}</button>}
+  </div>
+  {actualMode&&traceTime&&Number.isFinite(traceTime)&&<p className="charikot-note">{ne?'अभिलेख समय':'Recorded at'}: {new Intl.DateTimeFormat(ne?'ne-NP':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kathmandu'}).format(traceTime)} · NPT</p>}
+  <div className="charikot-roster" aria-label={ne?'एजेन्टहरूको भूमिका':'Agent roles'}>{rooms[room].roles.map(id=>{const p=profiles[id],active=view.phase!=='rest'&&(view.to===id||view.phase==='transfer'&&view.from===id);return <button type="button" key={id} data-agent={id} data-active={active} aria-pressed={selected===id} onClick={()=>setSelected(v=>v===id?null:id)}><i className="charikot-dot" style={{backgroundColor:active?p.color:'#9eaaa9'}}/><span><strong>{p.name[lang]}</strong><small>{roleState(view,id,ne)}</small></span></button>})}</div>
+  {selected&&<div className="charikot-inspect"><strong>{focus.name[lang]}</strong><p>{focus.description[lang]}</p><small>{ne?'पहिरनको सांकेतिक प्रस्तुति':'Illustrated headwear'}: {headwearNames[focus.headwear][lang]}</small></div>}
+  {room==='news'&&schedule&&<div className="charikot-schedule"><span>{ne?'अर्को निर्धारित समाचार अवसर':'Next scheduled news opportunity'}</span><strong>{schedule}</strong></div>}
+  <p className="floor-legend">{actualMode?(ne?'पहिले अभिलेखित घटनाहरूको क्रम मात्र; गति छोट्याइएको छ। प्रत्यक्ष एजेन्ट स्थिति होइन।':'A timed replay of previously recorded events, not current agent status.'):ne?'समाचार तयार हुने प्रक्रियाको उदाहरणात्मक प्रस्तुति।':'Illustrative editorial workflow, not a live execution.'}</p>
  </div>
 }

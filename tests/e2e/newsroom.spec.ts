@@ -49,6 +49,29 @@ test('arena performs browser-only handoffs with zero API calls',async({page})=>{
   await expect(board.getByRole('slider')).toHaveCount(0);
 });
 
+test('Charikot newsroom controls, dress inspection and offscreen pause stay local',async({page})=>{
+  const requests:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(r.url())});
+  await page.route('**/api/**',r=>r.abort());
+  await page.setViewportSize({width:390,height:844});await page.goto('/en/arena');
+  const board=page.getByRole('region',{name:'Newsroom activity'});const floor=board.locator('.charikot-floor');
+  await expect(board.getByRole('img',{name:/Illustrated Charikot newsroom/})).toBeVisible();
+  await expect(board.getByText('Gaurishankar Himal',{exact:true})).toBeVisible();await expect(board.getByText('Dolakha Bhimeshwar',{exact:true})).toBeVisible();
+  await board.getByRole('button',{name:'Pause',exact:true}).click();
+  await expect(floor.locator('.charikot-stage')).toHaveAttribute('data-motion','paused');
+  const stable=await floor.getAttribute('data-step');await page.waitForTimeout(800);await expect(floor).toHaveAttribute('data-step',stable!);
+  await board.getByRole('button',{name:'Next step',exact:true}).click();await expect(floor).not.toHaveAttribute('data-step',stable!);
+  await board.locator('[data-agent="tathya"]').click();await expect(board.getByText(/Tharu chatri/)).toBeVisible();
+  await board.getByRole('button',{name:'Creative studio',exact:true}).click();await expect(board.locator('[data-agent="kavi"]')).toBeVisible();
+  await board.getByRole('button',{name:'Debate chamber',exact:true}).click();await expect(board.locator('[data-agent="nyayadhish"]')).toBeVisible();
+  expect(requests).toEqual([]);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+test('recorded replay reuses the existing homepage index without another request',async({page})=>{
+  let count=0;await page.route('**/api/public/index',r=>{count++;return r.fulfill({json:{items:[{id:'story_testtrace',headline_ne:'अभिलेख परीक्षण',category:'national',summary_ne:'सार',analysis_ne:'विश्लेषण',missing_ne:'सन्दर्भ',impact_ne:'प्रभाव',published_at:1797350000}],latest_trace:{story_id:'story_testtrace',events:[{id:1,agent_id:'lekhak',stage:'write',message_ne:'वास्तविक अभिलेख परीक्षण',created_at:1797350000},{id:2,agent_id:'sampadak',stage:'publish',message_ne:'सम्पादकीय अभिलेख',created_at:1797350005}]}}})});
+  await page.goto('/en');const board=page.getByRole('region',{name:'Newsroom activity'});await board.getByRole('button',{name:'Replay recorded work'}).click();
+  await expect(board.locator('.charikot-floor')).toHaveAttribute('data-mode','recorded');
+  await expect(board.getByText('वास्तविक अभिलेख परीक्षण',{exact:true})).toBeVisible();
+  expect(count).toBe(1);
+});
 test('reader-facing newsroom copy contains no retired technical label',async({page})=>{
   await page.goto('/ne/arena');
   await expect(page.getByRole('heading',{level:2,name:'ए आई एजेन्ट समाचारकक्ष'})).toBeVisible();
@@ -115,3 +138,4 @@ for(const width of [360, 1280]) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
   });
 }
+

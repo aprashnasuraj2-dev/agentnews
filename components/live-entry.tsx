@@ -9,4 +9,5 @@ const subscribe=(f:()=>void)=>{window.addEventListener('popstate',f);return()=>w
 function useParam(key:string){return useSyncExternalStore(subscribe,()=>new URLSearchParams(location.search).get(key)||'',()=> '')}
 const notEmpty=()=>false;
 export function LiveStoryEntry(){const id=normalizeStoryId(useParam('id'));const load=useCallback((signal:AbortSignal)=>id?api.story(id,signal):Promise.resolve(null),[id]);const {state,retry}=useResource(load,notEmpty);return <ResourceView state={state} retry={retry}>{story=>story?<StoryDetail story={story}/>:<p>समाचार भेटिएन · Story not found</p>}</ResourceView>}
-export function ArenaEntry(){return <Arena/>}
+export function ArenaEntry(){const storyId=useParam('story');return <Arena storyId={storyId||undefined}/>}
+
