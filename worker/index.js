@@ -21,10 +21,11 @@ import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 import {researchStatus,searchDiscovery} from './research-tools.js';
 import {agentIdForName,publicAgentProfiles} from './agent-styles.js';
 import {newsroomPhase,freshAdmissionSlots,NEWS_MAX_AGE_SECONDS} from './hourly-policy.js';
+import {publishActivity} from './activity.js';
 import {publishStorySnapshot,publishPoemSnapshots,publishFunSnapshot,rebuildPublicSnapshots} from './public-snapshots.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/2.4.0';
+const AGENT_VERSION='aalochak-newsroom/2.5.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -240,7 +241,8 @@ async function refillNews(env){
   }
 }
 async function expireStaleNews(env){
-  await env.DB.batch([env.DB.prepare("UPDATE newsroom_work SET state='expired',reason=CASE WHEN attempts>=2 THEN 'news_attempt_limit' ELSE 'stale_news_6h' END,updated_at=unixepoch() WHERE type='analyze' AND id LIKE 'analysis:%' AND state='waiting' AND phase='before_dispatch' AND NOT EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=newsroom_work.id) AND EXISTS(SELECT 1 FROM raw_articles r WHERE r.id=json_extract(newsroom_work.payload_json,'$.articleId') AND (coalesce(r.published_at,r.fetched_at)<unixepoch()-21600 OR newsroom_work.attempts>=2))"),
+  await env.DB.batch([env.DB.prepare("UPDATE newsroom_work SET state='failed',reason='analysis_retry_limit',updated_at=unixepoch() WHERE type='analyze' AND state='waiting' AND phase='before_dispatch' AND attempts>=2 AND NOT EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=newsroom_work.id) AND NOT EXISTS(SELECT 1 FROM newsroom_inference_attempts a WHERE a.work_id=newsroom_work.id AND a.status='sent')"),
+  env.DB.prepare("UPDATE newsroom_work SET state='expired',reason='stale_news_6h',updated_at=unixepoch() WHERE type='analyze' AND id LIKE 'analysis:%' AND state='waiting' AND phase='before_dispatch' AND NOT EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=newsroom_work.id) AND EXISTS(SELECT 1 FROM raw_articles r WHERE r.id=json_extract(newsroom_work.payload_json,'$.articleId') AND coalesce(r.published_at,r.fetched_at)<unixepoch()-21600)"),
   env.DB.prepare("UPDATE raw_articles AS r SET status='ignored' WHERE r.status IN ('new','queued','error') AND coalesce(r.published_at,r.fetched_at)<unixepoch()-21600 AND NOT EXISTS (SELECT 1 FROM story_sources ss WHERE ss.article_id=r.id) AND NOT EXISTS (SELECT 1 FROM newsroom_work w WHERE w.type='analyze' AND json_extract(w.payload_json,'$.articleId')=r.id AND (w.state='leased' OR w.state='uncertain' OR (w.state='waiting' AND (w.id LIKE 'analysis-repair:%' OR w.phase='dispatched' OR EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=w.id)))))")]);
 }
 async function collectHourly(env){
@@ -264,6 +266,7 @@ async function handleTick(env,job){
    if(!await lock(env,'news-collect:'+Math.floor(time/60000),7200))return;
    await expireStaleNews(env);
    await collectHourly(env);
+   await publishActivity(env);
    // Reconcile only orphaned work; never reset uncertain external dispatches.
    await env.DB.prepare("UPDATE stories SET status='rejected' WHERE status IN ('draft','review') AND updated_at<?1").bind(nowSec()-86400).run();
    await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE status='queued' AND EXISTS(SELECT 1 FROM story_sources ss JOIN stories st ON st.id=ss.story_id WHERE ss.article_id=raw_articles.id AND st.status IN ('published','corrected'))").run();
@@ -275,7 +278,8 @@ async function handleTick(env,job){
  }
  if(phase.publish&&await lock(env,'news-dispatch:'+Math.floor(time/60000),7200)){
    await refillNews(env);
-   if(!await pumpWork(env,'analyze','analysis:%',true))await pumpWork(env,'analyze','analysis:%');
+   // One dispatch per existing tick. A due retry waiting 20 minutes can beat fresh work.
+   await pumpWork(env,'analyze','analysis:%');
  }
  // One extra creative slot per tick; no generic drain which could repeatedly consume the same job.
  if(phase.minute===10)await pumpWork(env,'accountability');
