@@ -223,3 +223,41 @@ test('the compact mobile cover puts the news before secondary furniture',async({
  await expect(page.locator('.ticker')).toHaveCount(0);
  await expect(page.locator('main + aside[role="note"]')).toHaveCount(1);
 });
+
+test('homepage previews the Arena with moving desks, local controls and no activity network requests',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const apiRequests:string[]=[];
+  page.on('request',r=>{const path=new URL(r.url()).pathname;if(path.startsWith('/api/'))apiRequests.push(path)});
+  await page.route('**/api/public/index',r=>r.fulfill({json:{ok:true,items:[]}}));
+  await page.goto('/ne/');
+  const arena=page.locator('#agent-arena'),stage=arena.locator('.charikot-stage');
+  await arena.locator('[data-arena-preview]').scrollIntoViewIfNeeded();
+  await expect(arena.locator('canvas')).toBeVisible();
+  await expect(stage).toHaveAttribute('data-motion','moving');
+  const initial=await arena.locator('.charikot-floor').getAttribute('data-step');
+  await expect(arena.locator('.charikot-floor')).not.toHaveAttribute('data-step',initial!);
+  await arena.getByRole('button',{name:'दृश्य रोक्नुहोस्'}).click();
+  await expect(stage).toHaveAttribute('data-motion','paused');
+  await arena.getByRole('button',{name:'दृश्य चलाउनुहोस्'}).click();
+  await expect(stage).toHaveAttribute('data-motion','moving');
+  const creative=arena.locator('.charikot-tabs button').nth(1);
+  await creative.click();
+  await expect(creative).toHaveAttribute('aria-pressed','true');
+  await expect(arena.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveAttribute('href',/\/ne\/arena\/?$/);
+  await expect(arena.locator('.charikot-task,.charikot-roster,.charikot-schedule')).toHaveCount(0);
+  await page.evaluate(()=>window.scrollTo({top:document.body.scrollHeight,behavior:'instant'}));
+  await expect(stage).toHaveAttribute('data-motion','paused');
+  expect(apiRequests.filter(path=>path.includes('activity')||path.includes('agents')||path.includes('story/'))).toEqual([]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+
+test('homepage Arena stays still for reduced motion',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/en/');
+  const arena=page.locator('#agent-arena');
+  await arena.locator('[data-arena-preview]').scrollIntoViewIfNeeded();
+  await expect(arena.locator('canvas')).toBeVisible();
+  await expect(arena.locator('.charikot-stage')).toHaveAttribute('data-motion','paused');
+  await expect(arena.getByRole('button',{name:'Pause motion'})).toHaveCount(0);
+  await expect(arena.getByText('A workflow preview, not live activity.')).toBeVisible();
+});

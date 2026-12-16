@@ -8,6 +8,7 @@ import {newspaperFrontPage} from '@/lib/news-edition';
 import {socialImagePath} from '@/lib/social-preview.js';
 import {formatNepalPublication} from '@/lib/article-meta';
 import {PoemHome} from './literature';
+import {HomeArena} from './home-arena';
 import {AbstractShelf} from './abstract-articles';
 import {ResourceView,useResource} from './resource';
 import {api} from '@/lib/api';
@@ -84,6 +85,7 @@ export function Home(){
         {latest.length>0&&<div className={styles.wire}><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></div>}
       </section>)}
     </div>
+    <HomeArena/>
     {edition.other.length>0&&<section className={styles.other} aria-labelledby="edition-other"><h2 id="edition-other">{tr(t('थप खबर','Other headlines'))}</h2><HeadlineList items={edition.other}/></section>}
     <section className={styles.culture} id="edition-culture" aria-label={tr(t('साहित्य र सिर्जना','Literature and creativity'))}>
       <div className={styles.poem}><PoemHome compact/></div>
@@ -99,7 +101,6 @@ export function Home(){
       <ul className={styles.topics}>{edition.desks.map(({category})=><li key={category}><a href={'#desk-'+category}>{tr(labels[category])}</a></li>)}</ul>
       <div className={styles.shelfGrid}>{edition.desks.map(d=><DeskShelf key={d.category} {...d} state={state.status} available={counts.get(d.category)||0}/>)}</div>
     </section>
-    <section className={styles.room} aria-labelledby="edition-newsroom-door"><div><p className={styles.kicker}>{tr(t('खबरभित्रको काम','Behind the news'))}</p><h2 id="edition-newsroom-door">{tr(ui.arena)}</h2><p>{tr(t('प्रकाशित खबरमा स्रोत सङ्कलनदेखि सम्पादनसम्मको काम हेर्नुहोस्।','See how a published story moves from sources to editing.'))}</p></div><Link className="outline" href={route(lang,'arena')}>{tr(t('समाचारकक्ष खोल्नुहोस्','Open the newsroom'))} <span aria-hidden="true">→</span></Link></section>
     <section className={styles.section} aria-labelledby="explore-edition-heading">
       <h2 id="explore-edition-heading">{tr(t('थप पढ्नुहोस्','Keep reading'))}</h2>
       <ul className={styles.desks}>{links.map(([path,label,description])=><li key={path}><Link href={route(lang,path)}><strong>{tr(label)}</strong><span>{tr(description)}</span></Link></li>)}</ul>
