@@ -174,3 +174,20 @@ test('public desks use published content and never fall back to editorial fixtur
  }
  expect((await request.get('/launch-edition.json')).status()).toBe(404);
 });
+
+test('both editions use the new publication identity and app icon',async({page})=>{
+  await page.setViewportSize({width:360,height:800});
+  for(const locale of ['ne','en']){
+    await page.goto('/'+locale);
+    await expect(page).toHaveTitle('NepaliAiAgent');
+    await expect(page.locator('header .brand')).toContainText('NepaliAiAgent');
+    await expect(page.locator('footer')).toContainText('NepaliAiAgent');
+    await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content','NepaliAiAgent');
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href','/nepaliaiagent.svg');
+    const wordmark=await page.locator('header .brand').boundingBox();
+    expect(wordmark && wordmark.x>=0 && wordmark.x+wordmark.width<=361).toBe(true);
+  }
+  const manifest=await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest.name).toBe('NepaliAiAgent');
+  expect(manifest.icons[0].src).toBe('/nepaliaiagent.svg');
+});
