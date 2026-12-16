@@ -1,3 +1,4 @@
+import {redirectArticleRequest} from './story-links.js';
 import {renderSharedStory} from './story-share.js';
 /* eslint-disable */
 import {onRequest as publicSnapshot} from '../functions/api/public/[[path]].js';
@@ -134,14 +135,15 @@ async function handleAnalyze(env,job){
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');if(!job.force&&(!source.enabled||!inSourceDesk(source,{title:article.title,url:article.url}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'outside_active_news_desk'});return;}
     // Analysis uses only the hourly collected evidence bucket.
-    const related=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key,source.language).all()).results;
+    const cluster=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 AND r.id<>?3 ORDER BY r.published_at DESC LIMIT 3").bind(article.cluster_key,source.language,article.id).all()).results;
+    const related=[{...article,outlet:source.name,source_language:source.language},...cluster];
     const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size;
     if(!sourceCount){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'no source evidence'});return}
     operationKey=job.force?'analysis-repair:'+article.id+':'+String(job.revision||'repair-v1'):'analysis-cluster:'+await sha256(article.cluster_key);
     if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'cluster already dispatched'});return}
     await event(env,runId,'सङ्कलक','context','स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
     await event(env,runId,'लेखक','write','एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।',{articleId:article.id});
-    const x=await analyzeArticle({...env,RESEARCH_ENRICHMENT_ENABLED:'false'},article,source,undefined,{singleSource:sourceCount===1});
+    const x=await analyzeArticle({...env,RESEARCH_ENRICHMENT_ENABLED:'false'},article,source,{related_coverage:related},{singleSource:sourceCount===1});
     if(sourceDesk(source)==='tech')x.category='tech';else if(sourceDesk(source)==='international'&&!['tech','market','economy','health','environment','sports','entertainment'].includes(x.category))x.category='international';
     await event(env,runId,'विश्लेषक','analyze','कारण, संयन्त्र, छुटेको सन्दर्भ र नेपालका लागि अर्थ संरचित गरियो।',{confidence:x.confidence});
     const editorialIssues=[];
@@ -342,6 +344,7 @@ export default{
     const url=new URL(request.url),path=url.pathname;
     // Worker-hosted static fallback: public routes use KV only.
     if(url.hostname.endsWith('.workers.dev')||url.hostname===new URL(env.PUBLIC_ORIGIN||'https://nepaliaiagent.pages.dev').hostname||url.hostname==='agentnews.internal'){
+      const articleAlias=redirectArticleRequest(request);if(articleAlias)return articleAlias;
       if(/^\/(ne|en)\/story\/read\/?$/.test(path))return renderSharedStory(env,request,ctx);
       if(path.startsWith('/api/public/'))return publicSnapshot({request,env,params:{path:path.slice('/api/public/'.length).split('/')},waitUntil:p=>ctx.waitUntil(p)});
       if(path==='/sitemap.xml')return publicSitemap({request,env,waitUntil:p=>ctx.waitUntil(p)});

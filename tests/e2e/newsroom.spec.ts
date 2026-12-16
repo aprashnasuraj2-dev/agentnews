@@ -136,3 +136,21 @@ for(const width of [360, 1280]) {
   });
 }
 
+
+test('article links preserve identity, article details, Nepal time and public model credit',async({page})=>{
+  const first={id:'story_11111111111111111111',slug:'old-lead-slug',headline_ne:'पहिलो समाचार',summary_ne:'पहिलो समाचारको छुट्टै विवरण।',analysis_ne:'पहिलो विषयको विश्लेषण।',missing_ne:'थप स्रोत आवश्यक छ।',impact_ne:'पहिलो विषयको प्रभाव।',category:'national',published_at:1797359400,editorial_credit:'Groq / openai/gpt-oss-120b'};
+  const second={...first,id:'story_22222222222222222222',slug:'old-secondary-slug',headline_ne:'दोस्रो समाचार',summary_ne:'दोस्रो समाचारको फरक विवरण।'};
+  await page.route('**/api/public/index*',r=>r.fulfill({json:{items:[first,second]}}));
+  await page.route('**/api/public/story/*',r=>r.fulfill({json:{story:r.request().url().endsWith(second.id)?second:first}}));
+  await page.goto('/ne');
+  await page.getByRole('heading',{name:first.headline_ne}).getByRole('link').click();
+  await expect(page.getByRole('heading',{level:1,name:first.headline_ne})).toBeVisible();
+  await expect(page.getByText(first.summary_ne,{exact:true})).toBeVisible();
+  await expect(page.getByText('Groq / openai/gpt-oss-120b',{exact:true})).toBeVisible();
+  await expect(page.getByText(/नेपाल समय \(UTC/)).toBeVisible();
+  // Use the ticker link while on the first article to exercise in-place route changes.
+  await page.getByRole('link',{name:second.headline_ne,exact:true}).first().click();
+  await expect(page.getByRole('heading',{level:1,name:second.headline_ne})).toBeVisible();
+  await expect(page.getByText(second.summary_ne,{exact:true})).toBeVisible();
+  await expect(page.locator('article.article').getByText(first.summary_ne,{exact:true})).toHaveCount(0);
+});
