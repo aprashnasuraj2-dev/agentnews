@@ -100,7 +100,13 @@
       "/sitemap.xml",
       "/robots.txt",
       "/ne/story/read*",
-      "/en/story/read*"
+      "/en/story/read*",
+      "/n/*",
+      "/e/*",
+      "/l/*",
+      "/f/*",
+      "/ne/story/story_*",
+      "/en/story/story_*"
     ]
   }
 }

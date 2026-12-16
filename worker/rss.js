@@ -22,7 +22,7 @@ export function parseFeed(xml){
       url:link,
       author:tag(block,['author','dc:creator']),
       publishedAt:Number.isFinite(Date.parse(published))?Math.floor(Date.parse(published)/1000):null,
-      snippet:tag(block,['description','summary','content:encoded','content']).slice(0,1200)
+      snippet:[tag(block,['description','summary']),tag(block,['content:encoded','content'])].sort((a,b)=>b.length-a.length)[0].slice(0,2800)
     };
   }).filter(x=>x.title&&/^https?:\/\//i.test(x.url));
 }

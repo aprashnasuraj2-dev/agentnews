@@ -8,7 +8,7 @@ export async function renderSharedStory(env,request,ctx){
  const canonical=url.origin+url.pathname+'?id='+encodeURIComponent(id),key=new Request(canonical);
  if(request.method==='GET'){const hit=await caches.default.match(key);if(hit)return hit}
  const asset=await env.ASSETS.fetch(request);if(!asset.ok||!asset.headers.get('content-type')?.includes('text/html'))return asset;
- const bundle=await env.PUBLIC_CACHE.get('story:'+id,'json');if(!bundle?.story?.headline_ne)return asset;
+ const bundle=await env.PUBLIC_CACHE.get('story:'+id,'json');if(!bundle?.story?.headline_ne||(bundle.story.id!==id&&bundle.story.slug!==id))return asset;
  const publicCanonical=bundle.story.id?PUBLIC_ORIGIN+url.pathname+'?id='+encodeURIComponent(bundle.story.id):canonical;
  const response=new HTMLRewriter().on('title,meta[name="description"],link[rel="canonical"],meta[property^="og:"],meta[name^="twitter:"]',{element(e){e.remove()}}).on('head',{element(e){e.append(shareMetadata(bundle.story,publicCanonical),{html:true})}}).transform(asset);
  const headers=new Headers(response.headers);headers.set('cache-control','public,max-age=300,s-maxage=300');headers.delete('etag');headers.delete('content-length');const result=new Response(response.body,{status:response.status,headers});if(request.method==='GET')ctx.waitUntil(caches.default.put(key,result.clone()).catch(()=>{}));return result;

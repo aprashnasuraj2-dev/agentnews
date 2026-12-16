@@ -30,7 +30,7 @@ function Headlines({items}:{items:Story[]}){
     <span className={styles.sequence} aria-hidden="true">{numeral(String(index+1).padStart(2,'0'),pref.neDigits)}</span>
     <div>
       <p className={styles.kicker}>{tr(labels[story.category])}{story.demo?' · '+tr(ui.demo):story.launch?' · '+tr(t('प्रारम्भिक सम्पादकीय','Launch editorial')):''}</p>
-      <h3><Link href={route(lang,'story/'+(story.slug||story.id))}><span lang="ne">{story.headline.ne}</span></Link></h3>
+      <h3><Link href={route(lang,'story/'+story.id)}><span lang="ne">{story.headline.ne}</span></Link></h3>
     </div>
   </li>)}</ol>;
 }

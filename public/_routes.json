@@ -6,7 +6,13 @@
     "/ne/story/read",
     "/ne/story/read/*",
     "/en/story/read",
-    "/en/story/read/*"
+    "/en/story/read/*",
+    "/n/*",
+    "/e/*",
+    "/l/*",
+    "/f/*",
+    "/ne/story/story_*",
+    "/en/story/story_*"
   ],
   "exclude": []
 }
