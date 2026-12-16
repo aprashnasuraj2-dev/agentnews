@@ -15,6 +15,14 @@ test('same article across languages shows claim evidence and correction history 
  await expect(page.locator('.reader-claim-links a')).toHaveAttribute('href','https://example.org/fee');
  await expect(page.locator('.article.story-reader [role=meter]')).toHaveCount(0);
  await expect(page.getByText('एक स्रोत · स्वतन्त्र पुष्टि बाँकी')).toBeVisible();
+ await expect(page.locator('.reader-source-name')).toHaveText('स्वास्थ्य सूचना स्रोत');
+ const jump=page.getByRole('navigation',{name:'यस समाचारभित्र'}).getByRole('link',{name:'आलोचनात्मक विश्लेषण'});
+ await jump.focus();
+ await jump.press('Enter');
+ await expect(page).toHaveURL(/#story-analysis$/);
+ await expect(page.getByRole('heading',{name:'आलोचनात्मक विश्लेषण'})).toBeVisible();
+ await expect(page.locator('#story-analysis')).toBeFocused();
+ await expect(page.getByText(/एआई-सहायित विश्लेषण · स्रोतको रिपोर्ट होइन/)).toBeVisible();
  await page.getByText('यस समाचारको सुधार अभिलेख',{exact:true}).click();
  await expect(page.getByText('अघिल्लो शीर्षक',{exact:true})).toBeVisible();
  await expect(page.getByText('सम्पादित शीर्षक',{exact:true})).toBeVisible();
