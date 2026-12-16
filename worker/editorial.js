@@ -84,7 +84,7 @@ export function newsContract(ids=[]){
  const sourceHeadline={type:'object',additionalProperties:false,required:['article_id','headline_ne'],properties:{article_id:ids.length?{type:'string',enum:[...new Set(ids)]}:{type:'string',minLength:3,maxLength:120},headline_ne:{...text,maxLength:220}}};
  const properties={editorial_action:{type:'string',enum:['publish','brief','discard']},headline_ne:{...text,maxLength:180},summary_ne:{...text,maxLength:1300},analysis_ne:{...text,maxLength:3300},missing_ne:{...text,maxLength:900},impact_ne:{...text,minLength:0,maxLength:1000},simple_ne:{...text,maxLength:700},category:{type:'string',enum:[...categories]},confidence:{type:'number',minimum:0,maximum:100},framing_score:{type:'number',minimum:0,maximum:100},entities_ne:{type:'array',maxItems:8,items:{type:'string',maxLength:120}},source_headlines_ne:{type:'array',maxItems:8,items:sourceHeadline},claims:{type:'array',minItems:1,maxItems:6,items:claim}};
  // The model writes independent pieces; existing storage and readers keep their prose fields.
- const {analysis_ne,missing_ne,...common}=properties;
+ const common={...properties};delete common.analysis_ne;delete common.missing_ne;
  const depthProperties={...common,report_context_ne:{type:'string',maxLength:1250},analysis_focus_ne:{type:'string',maxLength:1450},analysis_limit_ne:{type:'string',maxLength:1050},missing_ne:{type:'string',maxLength:500}};
  return {type:'object',additionalProperties:false,required:Object.keys(depthProperties),properties:depthProperties};
 }
