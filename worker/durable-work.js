@@ -12,7 +12,6 @@ export function workSpec(job,t=now()){
   case'abstract_article':if(job.slot!==1&&job.slot!==2)return null;return {id:'abstract:'+day+':'+job.slot,priority:job.slot,expires:dayEnd(day),payload:{type:'abstract_article',date:day,slot:job.slot}};
   case'poem':return {id:'poem:'+day,priority:2,expires:dayEnd(day)+2*DAY,payload:{type:'poem',date:day}};
   case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?3:4,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
-  case'forgotten_check':return {id:'forgotten:'+day,priority:5,expires:dayEnd(day),payload:{type:'forgotten_check',day}};
   case'satire':return {id:'satire:'+day,priority:6,expires:dayEnd(day),payload:{type:'satire',day,...(job.storyId?{storyId:job.storyId}:{})}};
   case'analyze':{if(!job.articleId)return null;const revision=String(job.revision||'repair-v1').replace(/[^A-Za-z0-9_-]/g,'').slice(0,48)||'repair-v1';return {id:job.force?'analysis-repair:'+job.articleId+':'+revision:'analysis:'+job.articleId,priority:job.force?1:0,expires:t+DAY,payload:{type:'analyze',articleId:job.articleId,...(job.force?{force:true,revision}:{})}};}
   default:return null;

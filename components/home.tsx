@@ -17,7 +17,6 @@ import styles from './home.module.css';
 
 const links=[
   ['debate-court',t('बहस कक्ष','Debate court'),t('प्रमाणमा आधारित बहस','Evidence-led debate')],
-  ['forgotten',t('बिर्सिएका खबर','Forgotten stories'),t('घोषणापछिका प्रश्न','What happened after the headlines')],
   ['predictions',t('पूर्वानुमानको समीक्षा','Prediction ledger'),t('पूर्वानुमान र तिनको नतिजा','Forecasts and their outcomes')],
   ['briefing',t('श्रव्य समाचार सार','Audio briefing'),t('समाचार सुन्नुहोस्','Listen to the news')],
   ['my-feed',t('मेरो समाचार','My feed'),t('आफूले रोजेका विषय','Topics you follow')],

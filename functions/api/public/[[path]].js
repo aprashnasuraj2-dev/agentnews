@@ -7,7 +7,7 @@ export async function onRequest(context){
   if(parts[0]==='index')key='public:index:v1';
   else if(parts.length===1&&parts[0]==='activity')key='public:activity:v1';
   
-  else if(parts[0]==='accountability'&&parts.length===2&&['forgotten','prediction','debate'].includes(parts[1]))key='public:accountability:'+parts[1]+':v1';
+  else if(parts[0]==='accountability'&&parts.length===2&&['prediction','debate'].includes(parts[1]))key='public:accountability:'+parts[1]+':v1';
   else if(parts[0]==='fun')key='public:fun:v1';
   else if(parts.length===1&&parts[0]==='abstract-articles')key='public:abstract-articles:v1';
   else if(parts.length===2&&parts[0]==='abstract-article'&&/^abstract_\d{8}_[12]$/u.test(parts[1]))key='abstract-article:'+parts[1];
