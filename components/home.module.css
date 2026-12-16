@@ -29,3 +29,16 @@
   .frontGrid,.more { grid-template-columns: minmax(0,1fr); }
   .latest { padding-inline-start: 0; border-inline-start: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
 }
+
+.leadLabel { margin: 0 0 .4rem; color: var(--brand); font-size: .82rem; font-weight: 700; letter-spacing: .015em; }
+.leadNote { margin: .7rem 0 0; color: var(--muted); font-size: .82rem; }
+.lead :global(.story-card.hero h2) { line-height: 1.42; text-wrap: balance; overflow-wrap: anywhere; }
+.lead :global(.story-card .summary), .more :global(.story-card .summary) { line-height: 1.75; }
+@media (max-width: 690px) {
+  .home { padding-block-start: .8rem; }
+  .edition { margin-bottom: .85rem; padding-bottom: .7rem; }
+  .lead :global(.artwork) { aspect-ratio: 18 / 7; margin-bottom: .75rem; }
+  .lead :global(.story-card.hero h2) { font-size: clamp(1.45rem,6.2vw,2rem); }
+  .headlines li { grid-template-columns: 1.6rem minmax(0,1fr); gap: .5rem; }
+  .headlines h3 { line-height: 1.55; }
+}

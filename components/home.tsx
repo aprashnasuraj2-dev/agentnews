@@ -4,7 +4,8 @@ import Link from 'next/link';
 import {useCallback} from 'react';
 import {useEdition} from './preferences';
 import {StoryCard} from './editorial';
-import {Arena} from './arena';
+import {LazyNewsroomArena} from './lazy-newsroom-arena';
+import {frontPage} from '@/lib/discovery';
 import {PoemHome} from './literature';
 import {ResourceView,useResource} from './resource';
 import {api} from '@/lib/api';
@@ -13,6 +14,7 @@ import {labels,numeral,route,ui} from '@/lib/i18n';
 import styles from './home.module.css';
 
 const desks=[
+  ['local',t('दोलखा सेवा सूचना','Dolakha service updates'),t('सडक, स्वास्थ्य र सार्वजनिक सेवा','Roads, health and public services')],
   ['literature',t('साहित्य','Literature'),t('कविता र साहित्यिक रचना','Poems and literary writing')],
   ['debate-court',t('आलोचक अदालत','Debate court'),t('प्रमाणमा आधारित बहस','Evidence-led debate')],
   ['forgotten',t('बिर्सिएका खबर','Forgotten stories'),t('घोषणापछिका प्रश्न','What happened after the headlines')],
@@ -37,9 +39,9 @@ function Headlines({items}:{items:Story[]}){
 
 function Edition({items}:{items:Story[]}){
   const {t:tr}=useEdition();
-  const [lead,...rest]=items;
-  const latest=rest.slice(0,5);
-  const more=rest.slice(5,11);
+  const selected=frontPage(items);
+  if(!selected)return null;
+  const {lead,latest,more}=selected;
   return <>
     <section className={styles.front} aria-labelledby="edition-heading">
       <header className={styles.edition}>
@@ -49,7 +51,9 @@ function Edition({items}:{items:Story[]}){
       </header>
       <div className={styles.frontGrid}>
         <div className={styles.lead}>
+          <p className={styles.leadLabel}>{tr(t('सम्पादकीय प्राथमिकता','Editorial lead'))}</p>
           <StoryCard story={lead} variant="hero" showPreview={false}/>
+          <p className={styles.leadNote}>{tr(t('समाचारको ताजापन, सार्वजनिक महत्त्व र उपलब्ध स्रोत हेरेर मुख्य खबर छानिन्छ।','Lead selection considers recency, public relevance and available sources.'))}</p>
         </div>
         {latest.length>0&&<aside className={styles.latest} aria-labelledby="latest-heading">
           <h2 id="latest-heading">{tr(t('पछिल्ला खबर','Latest stories'))}</h2>
@@ -66,7 +70,7 @@ function Edition({items}:{items:Story[]}){
 
 export function Home(){
   const {lang,t:tr}=useEdition();
-  const load=useCallback((signal:AbortSignal)=>api.stories({page:1,pageSize:12,sort:'latest'},signal),[]);
+  const load=useCallback((signal:AbortSignal)=>api.stories({page:1,pageSize:18,sort:'latest'},signal),[]);
   const {state,retry}=useResource(load,()=>false);
   return <div className={styles.home}>
     <ResourceView state={state} retry={retry}>{page=>{
@@ -83,7 +87,7 @@ export function Home(){
       <ul className={styles.topics}>{categories.map(category=><li key={category}><Link href={route(lang,category==='market'?'market':'category/'+category)}>{tr(labels[category])}</Link></li>)}</ul>
     </section>
     <section className={styles.section} aria-label={tr(ui.arena)}>
-      <div className={styles.room}><Arena mini/><Link className={styles.roomLink} href={route(lang,'arena')}>{tr(t('समाचारकक्ष खोल्नुहोस्','Open the newsroom'))} <span aria-hidden="true">→</span></Link></div>
+      <div className={styles.room}><LazyNewsroomArena mini/><Link className={styles.roomLink} href={route(lang,'arena')}>{tr(t('समाचारकक्ष खोल्नुहोस्','Open the newsroom'))} <span aria-hidden="true">→</span></Link></div>
     </section>
     <div className={styles.poem}><PoemHome/></div>
     <section className={styles.section} aria-labelledby="explore-edition-heading">

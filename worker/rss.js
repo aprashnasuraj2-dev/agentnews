@@ -1,9 +1,9 @@
 const entityMap={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
 export function decodeXml(value=''){
   return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/&(#x?[0-9a-f]+|[a-z]+);/gi,(_,e)=>{
-    if(e[0]==='#'){const hex=e[1]?.toLowerCase()==='x';const n=parseInt(e.slice(hex?2:1),hex?16:10);return Number.isFinite(n)?String.fromCodePoint(n):_}
+    if(e[0]==='#'){const hex=e[1]?.toLowerCase()==='x';const n=parseInt(e.slice(hex?2:1),hex?16:10);return Number.isInteger(n)&&n>=0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):_}
     return entityMap[e.toLowerCase()]??_;
-  }).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+  }).replace(/<(script|style|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/giu,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 }
 function tag(block,names){
   for(const name of names){const m=block.match(new RegExp('<'+name+'(?:\\s[^>]*)?>([\\s\\S]*?)<\\/'+name+'>','i'));if(m)return decodeXml(m[1])}
@@ -12,18 +12,22 @@ function tag(block,names){
 function attr(block,tagName,attrName){
   const re=new RegExp('<'+tagName+'[^>]*\\s'+attrName+'=["\']([^"\']+)["\'][^>]*>','i');return decodeXml(block.match(re)?.[1]??'');
 }
+// Strip only familiar trailing feed UI; preserve the factual text itself.
+export function cleanFeedExcerpt(value=''){
+ return String(value||'')
+  .replace(/<\/?(?:script|style|iframe)\b[^>]*>[\s\S]*?<\/(?:script|style|iframe)\s*>/giu,' ')
+  .replace(/\s+(?:Continue\s+reading|Read\s+more|The post .{1,240} appeared first on |थप पढ्नुहोस्|पूरा पढ्नुहोस्)(?=\s|[.…:"“]|$)[\s\S]*$/iu,'')
+  .replace(/[\t \u00a0]{2,}/gu,' ').trim();
+}
 export function parseFeed(xml){
   const blocks=[...xml.matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)].map(m=>m[2]);
   return blocks.map((block)=>{
-    const link=tag(block,['link','guid'])||attr(block,'link','href');
+    const alt=[...block.matchAll(/<link\b[^>]*>/gi)].map(m=>m[0]).find(l=>/\brel\s*=\s*['"]alternate['"]/i.test(l));
+    const link=tag(block,['link'])||(alt?attr(alt,'link','href'):'')||attr(block,'link','href')||tag(block,['guid']);
     const published=tag(block,['pubDate','published','updated','dc:date']);
-    return {
-      title:tag(block,['title']),
-      url:link,
-      author:tag(block,['author','dc:creator']),
-      publishedAt:Number.isFinite(Date.parse(published))?Math.floor(Date.parse(published)/1000):null,
-      snippet:[tag(block,['description','summary']),tag(block,['content:encoded','content'])].sort((a,b)=>b.length-a.length)[0].slice(0,2800)
-    };
+    const author=tag(block,['dc:creator'])||tag(block.match(/<author(?:\s[^>]*)?>([\s\S]*?)<\/author>/i)?.[1]||'',['name'])||tag(block,['author']);
+    const snippet=['content:encoded','content','description','summary'].map(name=>cleanFeedExcerpt(tag(block,[name]))).sort((a,b)=>b.length-a.length)[0].slice(0,2800);
+    return {title:tag(block,['title']),url:link,author,publishedAt:Number.isFinite(Date.parse(published))?Math.floor(Date.parse(published)/1000):null,snippet};
   }).filter(x=>x.title&&/^https?:\/\//i.test(x.url));
 }
 export function canonicalizeUrl(raw){

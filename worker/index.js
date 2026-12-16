@@ -8,7 +8,8 @@ import {persistWork,pumpWork,executeWork,deferred} from './durable-work.js';
 import {runAccountability,checkForgotten,accountabilityResponse,publishAccountability} from './accountability.js';
 import {correctStory} from './corrections.js';
 import {searchPublisher,corroboratePublisher} from './source-diversity.js';
-import {parseFeed,canonicalizeUrl,titleKey,bestTitleCluster} from './rss.js';
+import {parseFeed,canonicalizeUrl,titleKey,bestTitleCluster,bilingualEventKey,cleanFeedExcerpt} from './rss.js';
+import {selectIndependentCoverage,corroboratedClaimCount} from './evidence-selection.js';
 import {providerStatus} from './providers.js';
 import {refreshAllCatalogs,hasQualifiedRoute} from './control-plane.js';
 import {NEWS_PLAN,POEM_PLAN,SATIRE_PLAN} from './task-plan.js';
@@ -22,7 +23,7 @@ import {newsroomPhase,freshAdmissionSlots,NEWS_MAX_AGE_SECONDS} from './hourly-p
 import {publishStorySnapshot,publishPoemSnapshots,publishFunSnapshot,rebuildPublicSnapshots} from './public-snapshots.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
-const AGENT_VERSION='aalochak-newsroom/2.3.0';
+const AGENT_VERSION='aalochak-newsroom/2.4.0';
 const nowSec=()=>Math.floor(Date.now()/1000);
 const j=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{...JSON_HEADERS,...headers}});
 const err=(message,status=400)=>j({ok:false,error:message},status,{'cache-control':'no-store'});
@@ -38,14 +39,6 @@ async function cachedGet(request,ctx,ttl,produce){
 async function sha256(value){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function nptDate(ms=Date.now()){return new Date(ms+20_700_000).toISOString().slice(0,10)}
 function safeSlug(value){return value.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,72)||'story'}
-function independenceKey(sourceId,author=''){
-  const a=String(author||'').toLowerCase();
-  if(/rastriya samachar|रासस|राष्ट्रिय समाचार समिति|\brss\b/.test(a))return 'wire:rss-nepal';
-  if(/reuters|रोयटर्स/.test(a))return 'wire:reuters';
-  if(/associated press|\bap\b/.test(a))return 'wire:ap';
-  if(/agence france|\bafp\b/.test(a))return 'wire:afp';
-  return 'outlet:'+String(sourceId).replace(/-(ne|en)$/,'');
-}
 function feedAllowed(source){
   try{const feed=new URL(source.feed_url),home=new URL(source.homepage_url);return feed.protocol==='https:'&&home.protocol==='https:'&&((['global-world-bbc','bbc-ne'].includes(source.id)&&feed.hostname==='feeds.bbci.co.uk'&&home.hostname==='bbc.co.uk')||feed.hostname===home.hostname||feed.hostname.endsWith('.'+home.hostname)||home.hostname.endsWith('.'+feed.hostname))}catch{return false}
 }
@@ -99,19 +92,22 @@ async function ingestSource(env,source,runId){
   const type=res.headers.get('content-type')||'',body=(await res.text()).slice(0,2_000_000);items=parseFeed(body).slice(0,6);
   if(!items.length)throw new Error('feed '+source.id+' contained no parseable items ('+type+')');
   }
-  const recent=(await env.DB.prepare("SELECT r.id,r.source_id,r.title,r.author,r.cluster_key,r.published_at,r.fetched_at FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.source_id<>?1 AND r.fetched_at>?2 AND s.language=?3 AND s.enabled=1 ORDER BY r.fetched_at DESC LIMIT 60").bind(source.id,nowSec()-48*3600,source.language).all()).results;
+  const recent=(await env.DB.prepare("SELECT r.id,r.source_id,r.title,r.author,r.cluster_key,r.published_at,r.fetched_at,s.language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.source_id<>?1 AND r.fetched_at>?2 AND s.enabled=1 ORDER BY r.fetched_at DESC LIMIT 60").bind(source.id,nowSec()-18*3600).all()).results;
   const ready=await hasQualifiedRoute(env,{requiresTools:env.AGENT_TOOLS_ENABLED==='true'});
   let inserted=0,matched=0;
   for(const item of items){
     if(!inSourceDesk(source,item))continue;
     let canonical;try{canonical=canonicalizeUrl(item.url)}catch{continue}
-    const hash=await sha256(source.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet),id='article_'+hash.slice(0,24),fetched=nowSec();
+    const snippet=cleanFeedExcerpt(item.snippet).slice(0,2800);
+    const hash=await sha256(source.id+'\n'+canonical+'\n'+item.title+'\n'+snippet),id='article_'+hash.slice(0,24),fetched=nowSec();
     const old=await env.DB.prepare('SELECT id,title,content_hash FROM raw_articles WHERE url=?1').bind(canonical).first();
     if(old){if(old.title!==item.title)await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(old.id,item.title,fetched).run();continue}
-    const match=bestTitleCluster(item.title,recent);
+    const itemAt=item.publishedAt??fetched,eventKey=bilingualEventKey(item.title);
+    const freshCoverage=recent.filter(r=>Math.abs((r.published_at??r.fetched_at)-itemAt)<=8*3600 && (r.language===source.language||(eventKey&&eventKey===bilingualEventKey(r.title))));
+    const match=bestTitleCluster(item.title,freshCoverage,{threshold:.58});
     const key=match?.row?.cluster_key||titleKey(item.title),status=(item.publishedAt??fetched)<fetched-NEWS_MAX_AGE_SECONDS?'ignored':'new';
     await env.DB.prepare(`INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key)
-      VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,status,key).run();
+      VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,snippet,hash,status,key).run();
     await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(id,item.title,fetched).run();
     inserted++;if(match)matched++;
   }
@@ -135,9 +131,9 @@ async function handleAnalyze(env,job){
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');if(!job.force&&(!source.enabled||!inSourceDesk(source,{title:article.title,url:article.url}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'outside_active_news_desk'});return;}
     // Analysis uses only the hourly collected evidence bucket.
-    const cluster=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND s.language=?2 AND s.enabled=1 AND r.id<>?3 ORDER BY r.published_at DESC LIMIT 3").bind(article.cluster_key,source.language,article.id).all()).results;
-    const related=[{...article,outlet:source.name,source_language:source.language},...cluster];
-    const sourceCount=new Set(related.map(r=>independenceKey(r.source_id,r.author))).size;
+    const cluster=(await env.DB.prepare("SELECT r.*,s.name outlet,s.language source_language FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.cluster_key=?1 AND ABS(COALESCE(r.published_at,r.fetched_at)-?2)<=28800 AND s.enabled=1 AND r.id<>?3 ORDER BY r.published_at DESC LIMIT 8").bind(article.cluster_key,article.published_at??article.fetched_at,article.id).all()).results;
+    const related=selectIndependentCoverage({...article,outlet:source.name,source_language:source.language},cluster.filter(r=>r.source_language===source.language||(bilingualEventKey(article.title)&&bilingualEventKey(article.title)===bilingualEventKey(r.title))));
+    const sourceCount=related.length;
     if(!sourceCount){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'no source evidence'});return}
     operationKey=job.force?'analysis-repair:'+article.id+':'+String(job.revision||'repair-v1'):'analysis-cluster:'+await sha256(article.cluster_key);
     if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'cluster already dispatched'});return}
@@ -150,6 +146,7 @@ async function handleAnalyze(env,job){
     const evidenceIds=new Set(related.map(r=>r.id));
     for(const c of x.claims){c.evidence_ids=(Array.isArray(c.evidence_ids)?c.evidence_ids:[]).filter(id=>evidenceIds.has(id));if(c.status==='supported'&&!c.evidence_ids.length)c.status='uncertain'}
     const grounded=x.claims.filter(c=>c.evidence_ids.length>0&&c.status==='supported');
+    x.corroborated_claim_count=corroboratedClaimCount(grounded,related);
     const publishable=grounded.length>0&&x.editorial_action!=='discard',status='published';
     if(!publishable){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await completeInvocation(env,operationKey);await finishRun(env,runId,'skipped',{error:'no_grounded_claim',provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});return;}
     const base=await sha256(article.id+'\n'+x.headline_ne),previous=job.force?await env.DB.prepare("SELECT s.id,s.slug FROM stories s JOIN story_sources ss ON ss.story_id=s.id WHERE ss.article_id=?1 AND s.status IN ('rejected','published','corrected') ORDER BY s.updated_at DESC LIMIT 1").bind(article.id).first():null,id=previous?.id||'story_'+base.slice(0,20),slug=previous?.slug||safeSlug(x.headline_ne)+'-'+base.slice(0,6),ts=nowSec(),published=publishable?ts:null;
@@ -160,7 +157,7 @@ async function handleAnalyze(env,job){
     for(const claim of x.claims){const cid=uid('claim'); const evidence=related.filter(r=>claim.evidence_ids?.includes(r.id));await env.DB.prepare(`INSERT INTO claims(id,story_id,text_ne,status,explanation_ne,evidence_json,confidence) VALUES(?1,?2,?3,?4,?5,?6,?7)`).bind(cid,id,claim.text_ne,claim.status==='supported'&&!evidence.length?'uncertain':claim.status,claim.explanation_ne,JSON.stringify(evidence.slice(0,4).map(r=>({article_id:r.id,url:r.url}))),claim.confidence).run()}
     await env.DB.prepare('INSERT INTO story_versions(story_id,version,payload_json,reason,created_at,provider,model) SELECT ?1,COALESCE(MAX(version),0)+1,?2,?3,?4,?5,?6 FROM story_versions WHERE story_id=?1').bind(id,JSON.stringify({...x,_route:undefined,_receipt:undefined}),job.force?'reprocessed after publication repair':'initial agent publication',ts,x._route.provider,x._route.model).run();
     await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE id=?1").bind(article.id).run();
-    await event(env,runId,'तथ्य','verify',sourceCount>=2?'एकभन्दा बढी सङ्कलित स्रोत-सन्दर्भ उपलब्ध छन्।':'एक स्रोतको समाचार; स्वतन्त्र पुष्टि बाँकी रहेको खुलाइएको छ।',{sourceCount,confidence:x.confidence});
+    await event(env,runId,'तथ्य','verify',x.corroborated_claim_count>0?'कम्तीमा एउटा दाबीका लागि अलग मूल स्रोत भेटिए।':sourceCount>=2?'अलग स्रोत भेटिए; एउटै दाबीको स्वतन्त्र पुष्टि स्थापित छैन।':'एक स्रोतको समाचार; स्वतन्त्र पुष्टि बाँकी रहेको खुलाइएको छ।',{sourceCount,confidence:x.confidence});
     await event(env,runId,'आलोचक','critique','फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।',{storyId:id,confidence:x.confidence});
     await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'सम्पादकीय परीक्षण पूरा नभएकाले सामग्री समीक्षाका लागि रोकियो।',{storyId:id,editorialIssues});
     await env.DB.prepare('UPDATE agent_runs SET story_id=?2,artifact_id=?2 WHERE id=?1').bind(runId,id).run();
@@ -257,7 +254,7 @@ async function corroborateHourly(env){
   const row=await env.DB.prepare("SELECT r.* FROM raw_articles r JOIN sources s ON s.id=r.source_id WHERE r.status IN ('new','queued') AND s.enabled=1 AND r.fetched_at>=?1 AND length(trim(COALESCE(r.snippet,'')))>=15 AND NOT EXISTS(SELECT 1 FROM raw_articles x WHERE x.cluster_key=r.cluster_key AND x.source_id<>r.source_id) ORDER BY r.fetched_at DESC LIMIT 1").bind(nowSec()-3600).first();
   if(!row)return;
   const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(row.source_id).first(),extra=await corroboratePublisher(env,row,source);
-  if(extra){const {source:other,item}=extra,canonical=item.url,hash=await sha256(other.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet),id='article_'+hash.slice(0,24);if(independenceKey(other.id,item.author)!==independenceKey(source.id,row.author)&&item.snippet!==row.snippet)await env.DB.prepare("INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key) VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,'new',?10)").bind(id,other.id,canonical,item.title,item.author||null,Math.floor(item.publishedAt),nowSec(),item.snippet,hash,row.cluster_key).run()}
+  if(extra){const {source:other,item}=extra,canonical=item.url,hash=await sha256(other.id+'\n'+canonical+'\n'+item.title+'\n'+item.snippet),id='article_'+hash.slice(0,24);if(selectIndependentCoverage(row,[{id,source_id:other.id,url:item.url,author:item.author,snippet:item.snippet}],2).length===2)await env.DB.prepare("INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key) VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,'new',?10)").bind(id,other.id,canonical,item.title,item.author||null,Math.floor(item.publishedAt),nowSec(),item.snippet,hash,row.cluster_key).run()}
 }
 async function handleTick(env,job){
  const time=job.scheduledAt||Date.now(),d=new Date(time),m=d.getUTCMinutes(),h=d.getUTCHours(),day=nptDate(time),phase=newsroomPhase(time);
