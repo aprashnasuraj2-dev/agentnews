@@ -1,3 +1,4 @@
+import {publishActivity} from './activity.js';
 import {projectCorrections} from './public-corrections.js';
 // Publication snapshots: write once during publication, read many times without touching D1.
 // KV is the current public snapshot store. R2 can replace/augment it when the account enables R2.
@@ -27,7 +28,7 @@ async function storyBundle(env,id){
 export async function publishStorySnapshot(env,id){
   if(!env.PUBLIC_CACHE)return null;const bundle=await storyBundle(env,id);if(!bundle)return null;
   await Promise.all([put(env,'story:'+id,bundle,'/api/public/story/'+encodeURIComponent(id)),put(env,'story:'+bundle.story.slug,bundle,'/api/public/story/'+encodeURIComponent(bundle.story.slug))]);
-  await publishIndexSnapshot(env);return bundle;
+  await Promise.all([publishIndexSnapshot(env),publishActivity(env)]);return bundle;
 }
 export async function publishIndexSnapshot(env,announce=true){
   if(!env.PUBLIC_CACHE)return null;
@@ -60,7 +61,7 @@ export async function publishManifest(env,extra={}){
 }
 export async function rebuildPublicSnapshots(env,{full=false}={}){
   if(!env.PUBLIC_CACHE)return {enabled:false};
-  const [index,poems,fun]=await Promise.all([publishIndexSnapshot(env,false),publishPoemSnapshots(env,null,false),publishFunSnapshot(env,false)]);
+  const [index,poems,fun]=await Promise.all([publishIndexSnapshot(env,false),publishPoemSnapshots(env,null,false),publishFunSnapshot(env,false),publishActivity(env)]);
   if(full)for(const poem of poems.items){const key='poem:'+poem.id;if(!await env.PUBLIC_CACHE.get(key))await put(env,key,{ok:true,schema:'aalochak-public-poem/v1',version:String(poem.created_at),content_language:'ne',poem})}
   let stories=0;if(full){for(const row of index?.items||[]){const b=await storyBundle(env,row.id);if(!b)continue;await Promise.all([put(env,'story:'+row.id,b,'/api/public/story/'+encodeURIComponent(row.id)),put(env,'story:'+row.slug,b,'/api/public/story/'+encodeURIComponent(row.slug))]);stories++}}
   await publishManifest(env,{index_version:index?.version||null,poem_version:poems?.version||null,fun_version:fun?.version||null,full_rebuild:full});return {enabled:true,stories,indexItems:index?.items?.length||0,poems:poems?.items?.length||0,fun:fun?.items?.length||0};
