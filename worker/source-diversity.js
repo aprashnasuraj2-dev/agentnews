@@ -1,4 +1,5 @@
 // Public publisher metadata only. Search snippets are leads, not source evidence.
+import {hasPublisherByline,sourceBylineTimestamp} from './publisher-dates.js';
 import {searchDiscovery,reserveSourceDiscovery} from './research-tools.js';
 import {decodeXml,canonicalizeUrl,titleSimilarity,cleanFeedExcerpt} from './rss.js';
 const host=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'')}catch{return ''}};
@@ -57,8 +58,9 @@ export async function publisherMetadata(source,url){
    if(res.status>=300&&res.status<400){const location=res.headers.get('location');if(!location)return null;const next=new URL(location,current).href;if(!validUrl(next,source))return null;current=next;continue}break;}
   if(!res?.ok||!res.headers.get('content-type')?.includes('html')||!res.body)return null;
   const reader=res.body.getReader(),decoder=new TextDecoder();let html='',bytes=0;
-  try{while(bytes<524288){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;html+=decoder.decode(value.subarray(0,Math.max(0,524288-(bytes-value.byteLength))),{stream:true});if(/<\/article>/i.test(html))break}}finally{await reader.cancel().catch(()=>{})}
+  try{while(bytes<524288){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;html+=decoder.decode(value.subarray(0,Math.max(0,524288-(bytes-value.byteLength))),{stream:true});if(!hasPublisherByline(source)&&/<\/article>/i.test(html))break}}finally{await reader.cancel().catch(()=>{})}
   const item=metadata(html),now=Date.now()/1000;
+  if(!Number.isFinite(item.publishedAt))item.publishedAt=sourceBylineTimestamp(source,html);
   if(!item.title||!item.snippet||!Number.isFinite(item.publishedAt)||item.publishedAt<now-3*86400||item.publishedAt>now+3600)return null;
   return {...item,snippet:publisherArticleEvidence(html,item.title,item.snippet),url:canonicalizeUrl(current)};
  }catch{return null}

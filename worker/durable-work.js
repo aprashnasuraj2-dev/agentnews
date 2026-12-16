@@ -1,3 +1,4 @@
+import {blockedLeadIdSql} from './source-lead-policy.js';
 // Existing Cron drives a bounded persistent queue; no sleeping Worker or retry storm.
 const now=()=>Math.floor(Date.now()/1000);
 const DAY=86400;
@@ -50,7 +51,7 @@ export async function pumpWork(env,preferredType=null,preferredPrefix=null,fresh
  if(preferredType){filter+='AND type=?'+slot+' ';args.push(preferredType);slot++}
  if(preferredPrefix){filter+='AND id LIKE ?'+slot+' ';args.push(preferredPrefix)}
  if(freshOnly)filter+='AND attempts=0 ';
- if(preferredType==='analyze')filter+="AND attempts<2 AND EXISTS(SELECT 1 FROM raw_articles r WHERE r.id=json_extract(newsroom_work.payload_json,'$.articleId') AND r.status IN ('new','queued','error') AND COALESCE(r.published_at,r.fetched_at)>=?3-21600) ";
+ if(preferredType==='analyze')filter+="AND attempts<2 AND EXISTS(SELECT 1 FROM raw_articles r WHERE r.id=json_extract(newsroom_work.payload_json,'$.articleId') AND r.status IN ('new','queued','error') AND r.source_id NOT IN ("+blockedLeadIdSql+") AND COALESCE(r.published_at,r.fetched_at)>=?3-21600) ";
  const sql="UPDATE newsroom_work SET state='leased',phase=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN 'dispatched' ELSE 'before_dispatch' END,lease_token=?1,lease_until=?2,attempts=attempts+1,operation_key=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN operation_key ELSE NULL END,run_id=CASE WHEN EXISTS(SELECT 1 FROM newsroom_checkpoints WHERE work_id=newsroom_work.id) THEN run_id ELSE NULL END,updated_at=?3 WHERE id=(SELECT id FROM newsroom_work WHERE state='waiting' "+filter+"AND attempts<16 AND due_at<=?3 AND expires_at>?3 ORDER BY CASE WHEN type='analyze' AND attempts=1 AND due_at<=?3-1200 THEN 0 WHEN type='analyze' AND attempts=0 THEN 1 WHEN type='analyze' THEN 2 ELSE 3 END,priority,due_at,created_at,id LIMIT 1) RETURNING id,payload_json";
  const row=await env.DB.prepare(sql).bind(...args).first();
  if(!row)return false;
