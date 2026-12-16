@@ -2,9 +2,9 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import {useCallback} from 'react';
+import {useCallback,useEffect,useReducer} from 'react';
 import {useEdition} from './preferences';
-import {newspaperFrontPage} from '@/lib/news-edition';
+import {HOMEPAGE_LEAD_MAX_AGE_MS,newspaperFrontPage} from '@/lib/news-edition';
 import {socialImagePath} from '@/lib/social-preview.js';
 import {formatNepalPublication} from '@/lib/article-meta';
 import {PoemHome} from './literature';
@@ -68,7 +68,15 @@ export function Home(){
   const load=useCallback((signal:AbortSignal)=>api.stories({page:1,pageSize:120,sort:'latest'},signal),[]);
   const {state,retry}=useResource(load,()=>false);
   const page=state.status==='success'||state.status==='offline'?state.data:undefined;
+  const [,refreshLeadSelection]=useReducer((n:number)=>n+1,0);
   const edition=newspaperFrontPage(page?.items??[]);
+  const nextLeadExpiry=Math.min(...edition.editions.flatMap(({lead})=>
+    lead?[Date.parse(lead.date)+HOMEPAGE_LEAD_MAX_AGE_MS+1]:[]));
+  useEffect(()=>{
+    if(!Number.isFinite(nextLeadExpiry))return;
+    const timer=window.setTimeout(refreshLeadSelection,Math.max(0,nextLeadExpiry-Date.now()));
+    return ()=>window.clearTimeout(timer);
+  },[nextLeadExpiry]);
   const counts=new Map<string,number>();for(const s of page?.items??[])counts.set(s.category,(counts.get(s.category)||0)+1);
   return <div className={styles.home}>
     <header className={styles.edition}>
@@ -81,7 +89,7 @@ export function Home(){
     <div className={styles.frontGrid}>
       {edition.editions.map(({scope,lead,latest})=><section key={scope} className={styles.editionColumn} aria-labelledby={'edition-'+scope} data-edition={scope}>
         <header><h2 id={'edition-'+scope}>{tr(scopeLabels[scope])}</h2><Link href={route(lang,'search')+'?edition='+scope} aria-label={tr(t(scopeLabels[scope].ne+'का थप खबर','More news from '+scopeLabels[scope].en))}>{tr(t('थप खबर','More news'))} <span aria-hidden="true">→</span></Link></header>
-        {lead?<Lead story={lead} first={scope==='nepal'}/>:<p className={styles.empty}>{tr(state.status==='loading'?t('मुख्य खबर खुल्दैछ…','Loading the lead story…'):t('यस खण्डका लागि हालैको मुख्य खबर उपलब्ध छैन।','No recent lead is available in this edition.'))}</p>}
+        {lead?<Lead story={lead} first={scope==='nepal'}/>:<p className={styles.empty}>{tr(state.status==='loading'?t('मुख्य खबर खुल्दैछ…','Loading the lead story…'):t('यस खण्डमा पछिल्ला दुई घण्टामा मुख्य खबरका लागि योग्य समाचार छैन।','No story from the past two hours qualifies to lead this edition.'))}</p>}
         {latest.length>0&&<div className={styles.wire}><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></div>}
       </section>)}
     </div>
