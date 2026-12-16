@@ -1,0 +1,6 @@
+
+.details { max-width:100%; }
+.details summary { width:max-content; min-height:44px; padding:.6rem .25rem; cursor:pointer; font-size:.85rem; font-weight:650; }
+.actions { display:flex; gap:.48rem; flex-wrap:wrap; align-items:center; }
+.actions :global(a.share-icon) { min-width:44px; min-height:44px; }
+.actions :global(button.share-copy) { min-height:44px; }
