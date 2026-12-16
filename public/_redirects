@@ -1,1 +1,7 @@
 # Article aliases are handled by Pages Functions.
+
+# The unrequested service-desk pilot has been retired.
+/ne/local/ /ne/ 301
+/ne/local /ne/ 301
+/en/local/ /en/ 301
+/en/local /en/ 301

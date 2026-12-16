@@ -37,7 +37,8 @@ test('arena keeps the animated scene local and hides the supporting workflow pan
   page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(r.url())});
   await page.route('**/api/**',r=>r.abort());
   await page.goto('/en/arena');
-  const board=page.getByRole('region',{name:'Newsroom activity'});const floor=board.locator('.local-floor');
+  await page.getByRole('button',{name:'Open the illustration'}).click();
+  const board=page.locator('.charikot-floor');const floor=board;
   await expect(board).toBeVisible();await board.scrollIntoViewIfNeeded();
   await expect(floor).toHaveAttribute('data-network','none');
   await expect(floor.locator('.charikot-task')).toHaveCount(0);
@@ -53,7 +54,8 @@ test('Charikot newsroom remains responsive without the hidden table',async({page
   const requests:string[]=[];page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(r.url())});
   await page.route('**/api/**',r=>r.abort());
   await page.setViewportSize({width:390,height:844});await page.goto('/en/arena');
-  const board=page.getByRole('region',{name:'Newsroom activity'});const floor=board.locator('.charikot-floor');
+  await page.getByRole('button',{name:'Open the illustration'}).click();
+  const board=page.locator('.charikot-floor');const floor=board;
   await expect(board.getByRole('img',{name:/Illustrated Charikot newsroom/})).toBeVisible();
   await expect(board.getByText('Gaurishankar Himal',{exact:true})).toHaveCount(0);
   await expect(board.getByText('Dolakha Bhimeshwar',{exact:true})).toHaveCount(0);
@@ -68,7 +70,7 @@ test('Charikot newsroom remains responsive without the hidden table',async({page
 });
 test('reader-facing newsroom copy contains no retired technical label',async({page})=>{
   await page.goto('/ne/arena');
-  await expect(page.getByRole('heading',{level:2,name:'ए आई एजेन्ट समाचारकक्ष'})).toBeVisible();
+  await expect(page.getByRole('heading',{level:1,name:'ए आई एजेन्ट समाचारकक्ष'})).toBeVisible();
   await expect(page.getByText('उपकरणमै चल्ने दृश्य',{exact:true})).toHaveCount(0);
   await expect(page.getByText('चरिकोट · दोलखा',{exact:true})).toHaveCount(0);
   await expect(page.getByText('गौरीशंकर हिमाल',{exact:true})).toHaveCount(0);
@@ -110,35 +112,49 @@ test('home accessibility in both themes',async({page})=>{
   }
 });
 
-for(const width of [360, 1280]) {
-  test('populated homepage leads with unique stories at '+width+'px', async({page})=>{
-    const headlines=['राष्ट्रिय प्राथमिकतामाथि नयाँ छलफल','सार्वजनिक सेवामा सुधारको तयारी','अर्थतन्त्रका नयाँ सूचक','स्थानीय योजनाबारे समुदायको प्रतिक्रिया','प्रविधिको पहुँच बढ्दै','शिक्षामा नयाँ पहल','काठमाडौं उपत्यकामा यातायातको नयाँ व्यवस्था'];
+for(const width of [320, 390, 768, 1440]) {
+  test('homepage shows unique published stories across Nepal, World and all 14 desks at '+width+'px', async({page})=>{
+    const now=Math.floor(Date.now()/1000);
+    const headlines=['कोशी प्रदेशमा नयाँ निर्णय','ट्रम्प र जेलेन्स्कीको वार्ता','लगानीका नयाँ सूचक','काठमाडौँमा सार्वजनिक सेवाको विस्तार','प्रविधिको पहुँच बढ्दै','शिक्षामा नयाँ पहल','काठमाडौं उपत्यकामा यातायातको नयाँ व्यवस्था'];
     const items=headlines.map((headline_ne,index)=>({
-      id:'homepage-story-'+index,headline_ne,category:index===2?'economy':'national',
+      id:'homepage-story-'+index,headline_ne,category:['politics','politics','economy','national','tech','education','national'][index],
       summary_ne:'सार्वजनिक स्रोतमा आधारित सम्पादकीय सार।',
       analysis_ne:'पूरा विश्लेषण लेखको पृष्ठमा मात्र उपलब्ध छ।',
       missing_ne:'थप सन्दर्भ आवश्यक छ।',impact_ne:'यसको प्रभाव क्षेत्रअनुसार फरक पर्न सक्छ।',
-      published_at:1797350000-index*3600,
+      published_at:now-index*1800,
     }));
-    await page.route('**/api/public/index',route=>route.fulfill({json:{items:[items[0],...items]}}));
+    let feedRequests=0;
+    await page.route('**/api/public/index',route=>{feedRequests++;return route.fulfill({json:{items:[items[0],...items]}})});
     await page.setViewportSize({width,height:900});
     await page.goto('/ne');
     const main=page.getByRole('main');
     await expect(main.getByRole('heading',{level:1,name:'समाचार र विश्लेषण'})).toBeVisible();
-    await expect(main.getByRole('heading',{name:headlines[0],exact:true})).toHaveCount(1);
-    await expect(main.getByRole('heading',{name:'पछिल्ला खबर'})).toBeVisible();
-    await expect(main.getByRole('heading',{name:'थप समाचार'})).toBeVisible();
+    await expect(main.locator('[data-edition="nepal"]').getByRole('heading',{name:headlines[0],exact:true})).toHaveCount(1);
+    await expect(main.locator('[data-edition="world"]').getByRole('heading',{name:headlines[1],exact:true})).toHaveCount(1);
+    await expect(main.locator('[data-desk]')).toHaveCount(14);
+    await expect(main.locator('[data-desk="economy"]').getByRole('link',{name:headlines[2],exact:true})).toBeVisible();
+    await expect(main.getByRole('heading',{name:'साहित्य · आजको कविता'})).toBeVisible();
+    await expect(page.getByText('दोलखा सेवा सूचना',{exact:true})).toHaveCount(0);
     await expect(main.getByRole('link',{name:headlines[0],exact:true})).toHaveAttribute('href',/\/ne\/story\/read\/?\?id=homepage-story-0$/);
     await expect(main.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveAttribute('href',/\/ne\/arena\/?$/);
     await expect(main.getByText(items[0].analysis_ne,{exact:true})).toHaveCount(0);
+    const ids=await main.locator('[data-story]').evaluateAll(rows=>rows.map(row=>row.getAttribute('data-story')));
+    expect(ids.length).toBe(new Set(ids).size);
+    expect(feedRequests).toBe(1);
     await page.evaluate(()=>document.fonts.ready);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+    if(width===390){
+      await main.locator('[data-edition="world"]').getByRole('link',{name:'विश्वका थप खबर'}).click();
+      await expect(page).toHaveURL(/edition=world/);
+      await expect(main.getByRole('heading',{name:headlines[1],exact:true})).toBeVisible();
+      await expect(main.getByRole('heading',{name:headlines[0],exact:true})).toHaveCount(0);
+    }
   });
 }
 
 
 test('article links preserve identity, article details, Nepal time and public model credit',async({page})=>{
-  const first={id:'story_11111111111111111111',slug:'old-lead-slug',headline_ne:'पहिलो समाचार',summary_ne:'पहिलो समाचारको छुट्टै विवरण।',analysis_ne:'पहिलो विषयको विश्लेषण।\n\nपहिलो दाबीको सीमा छुट्टै खुलाइएको छ।',missing_ne:'थप स्रोत आवश्यक छ।',impact_ne:'पहिलो विषयको प्रभाव।',category:'national',published_at:1797359400,editorial_credit:'Groq / openai/gpt-oss-120b'};
+  const first={id:'story_11111111111111111111',slug:'old-lead-slug',headline_ne:'पहिलो समाचार',summary_ne:'पहिलो समाचारको छुट्टै विवरण।',analysis_ne:'पहिलो विषयको विश्लेषण।\n\nपहिलो दाबीको सीमा छुट्टै खुलाइएको छ।',missing_ne:'थप स्रोत आवश्यक छ।',impact_ne:'पहिलो विषयको प्रभाव।',category:'national',published_at:Math.floor(Date.now()/1000)-3600,editorial_credit:'Groq / openai/gpt-oss-120b'};
   const second={...first,id:'story_22222222222222222222',slug:'old-secondary-slug',headline_ne:'दोस्रो समाचार',summary_ne:'दोस्रो समाचारको फरक विवरण।'};
   await page.route('**/api/public/index*',r=>r.fulfill({json:{items:[first,second]}}));
   await page.route('**/api/public/story/*',r=>r.fulfill({json:{story:r.request().url().endsWith(second.id)?second:first}}));

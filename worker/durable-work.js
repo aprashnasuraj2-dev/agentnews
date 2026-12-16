@@ -8,6 +8,7 @@ export function workSpec(job,t=now()){
  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)return null;
  switch(job.type){
   case'release_probe':if(!['analysis','poem','satire','prediction','debate'].includes(job.kind)||!/^launch-[0-9-]+-v\d+$/.test(job.release||''))return null;return {id:'probe:'+job.release+':'+job.kind,priority:9,expires:t+2*DAY,payload:{type:'release_probe',release:job.release,kind:job.kind}};
+  case'abstract_article':if(job.slot!==1&&job.slot!==2)return null;return {id:'abstract:'+day+':'+job.slot,priority:job.slot,expires:dayEnd(day),payload:{type:'abstract_article',date:day,slot:job.slot}};
   case'poem':return {id:'poem:'+day,priority:2,expires:dayEnd(day)+2*DAY,payload:{type:'poem',date:day}};
   case'accountability':if(!['prediction','debate'].includes(job.kind))return null;return {id:job.kind+':'+day,priority:job.kind==='debate'?3:4,expires:dayEnd(day),payload:{type:'accountability',kind:job.kind,day}};
   case'forgotten_check':return {id:'forgotten:'+day,priority:5,expires:dayEnd(day),payload:{type:'forgotten_check',day}};

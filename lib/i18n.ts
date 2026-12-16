@@ -1,10 +1,11 @@
-import {text as t,type Category,type Language} from './types';
-export const labels:Record<Category,ReturnType<typeof t>> = {
+import {text as t,type StoryCategory,type Language} from './types';
+export const labels:Record<StoryCategory,ReturnType<typeof t>> = {
  national:t('राष्ट्रिय राजनीति','National politics'), international:t('अन्तर्राष्ट्रिय राजनीति','International politics'),
  tech:t('प्रविधि र एआई','IT & AI'), market:t('सेयर बजार','Share market'), economy:t('अर्थतन्त्र र व्यवसाय','Economy & business'),
  employment:t('वैदेशिक रोजगारी','Employment & remittance'), society:t('समाज','Society'), education:t('शिक्षा','Education'),
  health:t('स्वास्थ्य','Health'), environment:t('वातावरण र जलवायु','Environment & climate'), tourism:t('पर्यटन','Tourism'),
- sports:t('खेलकुद','Sports'), entertainment:t('मनोरञ्जन','Entertainment'), opinion:t('विचार','Opinion')
+ sports:t('खेलकुद','Sports'), entertainment:t('मनोरञ्जन','Entertainment'), opinion:t('विचार','Opinion'),
+ politics:t('राजनीति','Politics'), other:t('अन्य समाचार','Other news')
 };
 export const ui = {
  home:t('गृहपृष्ठ','Home'), search:t('खोज्नुहोस्','Search'), arena:t('ए आई एजेन्ट समाचारकक्ष','AI Agent Newsroom'),

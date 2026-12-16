@@ -1,7 +1,7 @@
-import {categories,type Category,type Query,type Story} from './types';
+import {categories,type Category,type Query,type Story,type StoryCategory} from './types';
 
 const hours=(n:number)=>n*3600000;
-const serviceDesks = new Set<Category>(['national','health','economy','employment','education','environment','society']);
+const serviceDesks = new Set<StoryCategory>(['national','health','economy','employment','education','environment','society']);
 const time=(s:Pick<Story,'date'>)=>Date.parse(s.date)||0;
 const outletCount=(s:Pick<Story,'sources'>)=>new Set(s.sources.map(source=>source.outletName||source.outletId).filter(Boolean)).size;
 export function leadScore(s:Story,newest:number){
@@ -43,14 +43,15 @@ export function matchesSearch(values:string[],terms:string[][]){
 const sortValues=['latest','coverage','controversy'] as const;
 export function searchFromUrl(raw:string,category?:Category):Query{
   const p=new URLSearchParams(raw), c=p.get('topic') as Category, sort=p.get('sort') as NonNullable<Query['sort']>;
-  const days=Number(p.get('days')),page=Number(p.get('page'));
-  return {category:category??(categories.includes(c)?c:undefined),search:(p.get('q')||'').slice(0,160),outlet:(p.get('source')||'').slice(0,160)||undefined,days:[1,3].includes(days)?days:undefined,maxFraming:p.get('framing')==='50'?50:undefined,sort:sortValues.includes(sort)?sort:'latest',page:Number.isSafeInteger(page)&&page>0?Math.min(1000,page):1,pageSize:9};
+  const days=Number(p.get('days')),page=Number(p.get('page')),edition=p.get('edition');
+  return {category:category??(categories.includes(c)?c:undefined),edition:edition==='nepal'||edition==='world'?edition:undefined,search:(p.get('q')||'').slice(0,160),outlet:(p.get('source')||'').slice(0,160)||undefined,days:[1,3].includes(days)?days:undefined,maxFraming:p.get('framing')==='50'?50:undefined,sort:sortValues.includes(sort)?sort:'latest',page:Number.isSafeInteger(page)&&page>0?Math.min(1000,page):1,pageSize:9};
 }
 export function searchToUrl(current:string,q:Query,fixedCategory?:Category){
   const u=new URL(current);
-  for(const key of ['q','topic','source','days','framing','sort','page'])u.searchParams.delete(key);
+  for(const key of ['q','topic','edition','source','days','framing','sort','page'])u.searchParams.delete(key);
   if(q.search?.trim())u.searchParams.set('q',q.search);
   if(q.category&&!fixedCategory)u.searchParams.set('topic',q.category);
+  if(q.edition)u.searchParams.set('edition',q.edition);
   if(q.outlet)u.searchParams.set('source',q.outlet);
   if(q.days)u.searchParams.set('days',String(q.days));
   if(q.maxFraming===50)u.searchParams.set('framing','50');

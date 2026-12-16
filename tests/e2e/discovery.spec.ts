@@ -12,16 +12,19 @@ test('OPD search finds Nepali coverage and preserves filters in copied URL',asyn
  expect(indexRequests).toBe(1);
 });
 
-test('quiet navigation preserves all desks and compact share targets',async({page})=>{
- await page.route('**/api/public/index*',r=>r.fulfill({json:{items:[{id:'story_11111111111111111111',headline_ne:'नयाँ रिपोर्ट',summary_ne:'प्रतिवेदन प्रकाशित भएको छ।',analysis_ne:'प्रमाण तुलना गरिएको छ।',missing_ne:'थप स्रोत आवश्यक छ।',impact_ne:'',category:'national',published_at:1797350000}]}}));
+test('quiet navigation preserves all desks and article share targets',async({page})=>{
+ const item={id:'story_11111111111111111111',headline_ne:'नयाँ रिपोर्ट',summary_ne:'प्रतिवेदन प्रकाशित भएको छ।',analysis_ne:'प्रमाण तुलना गरिएको छ।',missing_ne:'थप स्रोत आवश्यक छ।',impact_ne:'',category:'national',published_at:Math.floor(Date.now()/1000)-90};
+ await page.route('**/api/public/index*',r=>r.fulfill({json:{items:[item]}}));
+ await page.route('**/api/public/story/*',r=>r.fulfill({json:{story:item}}));
  await page.goto('/en');
  const nav=page.getByRole('navigation',{name:'News categories'});
  await expect(nav.getByRole('link',{name:'AI Agent Newsroom'})).toHaveCount(0);
  await nav.getByText('All topics',{exact:true}).click();
  await expect(nav.getByRole('link',{name:'AI Agent Newsroom'})).toBeVisible();
+ await nav.getByText('All topics',{exact:true}).click();
+ await page.getByRole('main').getByRole('link',{name:item.headline_ne,exact:true}).click();
  const share=page.getByRole('group',{name:'Share article: नयाँ रिपोर्ट'});
- await share.getByText('Share',{exact:true}).click();
  await expect(share.getByRole('link',{name:'Share on Facebook'})).toHaveAttribute('href',/11111111111111111111/);
- await expect(share.getByRole('link',{name:'Share on X \/ Twitter'})).toBeVisible();
+ await expect(share.getByRole('link',{name:'Share on X / Twitter'})).toBeVisible();
  await expect(share.getByRole('link',{name:'Share on LinkedIn'})).toBeVisible();
 });

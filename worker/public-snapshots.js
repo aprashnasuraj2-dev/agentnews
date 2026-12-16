@@ -37,7 +37,10 @@ export async function publishIndexSnapshot(env,announce=true){
   const byClaim=new Map();for(const claim of claims){if(!byClaim.has(claim.story_id))byClaim.set(claim.story_id,[]);if(byClaim.get(claim.story_id).length<5)byClaim.get(claim.story_id).push(claim)}
   const by=new Map();for(const s of sources){if(!by.has(s.story_id))by.set(s.story_id,[]);if(by.get(s.story_id).length<6)by.get(s.story_id).push(s)}
   const latest=rows[0],trace=latest?(await env.DB.prepare("SELECT e.id,e.seq,e.agent,e.agent_id,e.stage,e.message_ne,e.created_at,r.job_type,r.state,r.story_id,r.provider,r.model,r.request_count FROM agent_events e JOIN agent_runs r ON r.id=e.run_id WHERE r.story_id=?1 ORDER BY e.id ASC LIMIT 120").bind(latest.id).all()).results:[];
-  const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',items:rows.map(r=>({...r,analysis_ne:String(r.analysis_ne||'').split(/\n\s*\n/)[0].slice(0,1200),sources:by.get(r.id)||[],claims:byClaim.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
+  // Tiny projection for the desktop/mobile shelf; shares the existing index request.
+  let abstract_articles=[];
+  try{abstract_articles=(await env.DB.prepare("SELECT id,published_date,slot,title_ne,dek_ne,theme_ne,published_at,provenance FROM abstract_articles ORDER BY published_date DESC,slot DESC LIMIT 2").all()).results}catch{}
+  const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',abstract_articles,items:rows.map(r=>({...r,analysis_ne:String(r.analysis_ne||'').split(/\n\s*\n/)[0].slice(0,1200),sources:by.get(r.id)||[],claims:byClaim.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
   await put(env,INDEX_KEY,payload,'/api/public/index');if(announce)await publishManifest(env,{index_version:version});return payload;
 }
 export async function publishPoemSnapshots(env,id=null,announce=true){
