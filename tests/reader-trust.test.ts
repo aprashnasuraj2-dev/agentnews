@@ -17,13 +17,16 @@ test('reader keeps a stable story ID across interface languages',()=>{
  assert.equal(articleEditionUrl('/en/story/read/','ne','javascript:alert(1)'),'/ne/story/read/');
  assert.equal(articleEditionUrl('/ne/','en'),'/en/');
 });
-test('error-report composer only prefills public story metadata and asks before submission',()=>{
+test('error reporting prefills a private email draft with public story metadata only',()=>{
  const story=build('story_0123456789abcdef0123','सार्वजनिक स्वास्थ्य');
  const u=new URL(correctionReportUrl(story,'ne'));
- assert.equal(u.pathname,'/aprashnasuraj2-dev/agentnews/issues/new');
+ assert.equal(u.protocol,'mailto:');
+ assert.equal(u.pathname,'aprashna.suraj@gmail.com');
+ assert.equal(u.searchParams.get('subject'),'समाचार सुधार: सार्वजनिक स्वास्थ्य');
  assert.match(u.searchParams.get('body')||'',/nepaliaiagent\.pages\.dev\/n\/0123456789abcdef0123/);
- assert.match(u.searchParams.get('body')||'',/व्यक्तिगत जानकारी नराख्नुहोस्/);
+ assert.match(u.searchParams.get('body')||'',/व्यक्तिगत वा गोप्य जानकारी नराख्नुहोस्/);
  assert.equal(u.searchParams.get('assignees'),null);
+ assert.equal(correctionReportUrl({...story,id:'invalid'},'en'),'mailto:aprashna.suraj@gmail.com');
 });
 test('correction projection omits internal reasons and credential-like text while preserving exact changes',()=>{
  const before={headline_ne:'पहिलेको शीर्षक',summary_ne:'अघिल्लो विवरण',analysis_ne:'api_key: never-publish',provider:'internal',claims:[{text_ne:'पुरानो दाबी'}]};

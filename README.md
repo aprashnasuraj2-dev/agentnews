@@ -4,10 +4,8 @@
 Nepali-first editorial publication with source-linked news analysis, original literature and a browser-based newsroom visualization. The public edition serves published material; local development can use clearly labeled fixtures.
 
 ## Run locally
-Use Node.js 22 or newer and npm.
+Use Node.js 22 or newer and npm. From an existing local checkout:
 ```sh
-git clone https://github.com/aprashnasuraj2-dev/agentnews.git
-cd agentnews
 npm install
 npm run dev
 ```
