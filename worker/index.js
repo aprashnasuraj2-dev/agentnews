@@ -262,7 +262,7 @@ async function handleTick(env,job){
  const time=job.scheduledAt||Date.now(),d=new Date(time),m=d.getUTCMinutes(),h=d.getUTCHours(),day=nptDate(time),phase=newsroomPhase(time);
  if(m===5&&h%6===0){await enqueue(env,{type:'catalog_refresh'});return}
  if(phase.collect){
-   if(!await lock(env,'news-collect:'+Math.floor(time/600000),7200))return;
+   if(!await lock(env,'news-collect:'+Math.floor(time/60000),7200))return;
    await expireStaleNews(env);
    await collectHourly(env);
    // Reconcile only orphaned work; never reset uncertain external dispatches.
@@ -274,7 +274,7 @@ async function handleTick(env,job){
    await pumpWork(env,'poem');
    return
  }
- if(phase.publish&&await lock(env,'news-dispatch:'+Math.floor(time/600000),7200)){
+ if(phase.publish&&await lock(env,'news-dispatch:'+Math.floor(time/60000),7200)){
    await refillNews(env);
    if(!await pumpWork(env,'analyze','analysis:%',true))await pumpWork(env,'analyze','analysis:%');
  }
