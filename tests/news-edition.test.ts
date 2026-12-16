@@ -71,7 +71,8 @@ test('homepage leads rank separately within an inclusive two-hour window, with n
  const expired=story('stale-world','जर्मनीमा नयाँ निर्वाचन घोषणा','international',2+1/3600);
  const future=story('future-world','फ्रान्समा नयाँ निर्वाचन घोषणा','international',-1/3600);
  const outlets=['a','b','c'].map(id=>({id,outletId:id,headline:boundary.headline,frame:boundary.summary,publishedAt:boundary.date,demo:false,url:'https://example.org/'+id}));
- const stories=[current,{...boundary,sources:outlets},{...expired,sources:outlets},{...future,sources:outlets}];
+ const dated=(article:typeof boundary)=>({...article,sources:outlets.map(s=>({...s,id:article.id+s.id,url:s.url+'/'+article.id,headline:article.headline}))});
+ const stories=[current,dated(boundary),dated(expired),dated(future)];
  const atCutoff=newspaperFrontPage(stories,now);
  assert.equal(atCutoff.editions[0].lead?.id,boundary.id);
  assert.equal(atCutoff.editions[1].lead,null);
