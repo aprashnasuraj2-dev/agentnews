@@ -48,20 +48,20 @@ function LiteratureLinks(){
   const {lang,t:tr}=useEdition();
   return <nav className={styles.links} aria-label={tr(t('साहित्यका पृष्ठ','Literature navigation'))}><Link className="outline" href={route(lang,'literature')}>{tr(t('आजको कविता','Poem of the day'))}</Link><Link className="outline" href={route(lang,'literature/archive')}>{tr(t('कविता सङ्ग्रह','Archive'))}</Link><Link className="outline" href={route(lang,'literature/collection')}>{tr(t('मेरो कविता सङ्ग्रह','My collection'))}</Link></nav>
 }
-function Excerpt({poem}:{poem:Poem}){
+function Excerpt({poem,compact=false}:{poem:Poem;compact?:boolean}){
   const {lang,t:tr}=useEdition();
-  return <article className={styles.excerpt}><Attribution poem={poem}/><div className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</div><h3 lang="ne">{poem.titleNe}</h3><div className={styles.excerptLines} lang="ne">{poem.linesNe.filter(Boolean).slice(0,4).map((line,i)=><p key={i}>{line}</p>)}</div><Link className="primary" href={route(lang,'literature/'+poem.id)}>{tr(t('पूरा कविता पढ्नुहोस्','Read full poem'))} →</Link></article>
+  return <article className={styles.excerpt}><Attribution poem={poem}/><div className={styles.theme}>{tr(themeNames[poem.theme])} · {tr(moodNames[poem.mood])}</div><h3 lang="ne">{poem.titleNe}</h3><div className={styles.excerptLines} lang="ne">{poem.linesNe.filter(Boolean).slice(0,compact?2:4).map((line,i)=><p key={i}>{line}</p>)}</div><Link className="primary" href={route(lang,'literature/'+poem.id)}>{tr(t('पूरा कविता पढ्नुहोस्','Read full poem'))} →</Link></article>
 }
 function NoDailyPoem(){
   const {lang,t:tr}=useEdition();
   return <div className="resource-state"><p>{tr(t('आजका लागि नयाँ कविता उपलब्ध छैन।','No new poem available for today.'))}</p><Link className="outline" href={route(lang,'literature/archive')}>{tr(t('प्रकाशित कविता पढ्नुहोस्','Read published poems'))}</Link></div>
 }
-export function PoemHome(){
+export function PoemHome({compact=false}:{compact?:boolean}){
   const {t:tr}=useEdition();
   const day=useDay();
   const load=useCallback((signal:AbortSignal)=>{if(!day)return Promise.resolve(null);return poemApi.today(signal)},[day]);
   const {state,retry}=useResource(load,emptyPoem);
-  return <section><SectionHead title={t('साहित्य · आजको कविता','Literature · Poem of the day')} href="literature"/><div className={styles.homeCard}><NepalArtwork kind="literature-desk"/><MountainRule/>{state.status==='empty'?<NoDailyPoem/>:<ResourceView state={state} retry={retry}>{poem=>poem?<Excerpt poem={poem}/>:<NoDailyPoem/>}</ResourceView>}<Countdown/><p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट · स्वतन्त्र साहित्यिक स्वर','Kavi Agent · an independent literary voice'))}</p></div></section>
+  return <section><SectionHead title={t('साहित्य · आजको कविता','Literature · Poem of the day')} href="literature"/><div className={styles.homeCard}>{!compact&&<><NepalArtwork kind="literature-desk"/><MountainRule/></>}{state.status==='empty'?<NoDailyPoem/>:<ResourceView state={state} retry={retry}>{poem=>poem?<Excerpt poem={poem} compact={compact}/>:<NoDailyPoem/>}</ResourceView>}{!compact&&<Countdown/>}<p className={styles.kaviCredit}>{tr(t('कवि एजेन्ट · स्वतन्त्र साहित्यिक स्वर','Kavi Agent · an independent literary voice'))}</p></div></section>
 }
 function Verses({poem,size,reveal,animate=true}:{poem:Poem;size:number;reveal:number;animate?:boolean}){
 

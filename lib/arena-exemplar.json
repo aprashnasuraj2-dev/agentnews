@@ -1,0 +1,79 @@
+{
+  "storyId": "story_d502c76f6861281c4b81",
+  "headline": "इन्टर्न चिकित्सकहरूले काठमाडौँको माइतीघरमा श्रम शोषण अन्त्य र निर्वाह भत्ता उपलब्ध गराउन प्रदर्शन",
+  "recordedAt": 1797407732000,
+  "events": [
+    {
+      "id": 1378,
+      "at": 1797407726000,
+      "agent": "sankalak",
+      "stage": "context",
+      "demo": false,
+      "kind": "cluster",
+      "message": {
+        "ne": "स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।",
+        "en": "स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।"
+      }
+    },
+    {
+      "id": 1379,
+      "at": 1797407726000,
+      "agent": "lekhak",
+      "stage": "write",
+      "demo": false,
+      "kind": "cluster",
+      "message": {
+        "ne": "एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।",
+        "en": "एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।"
+      }
+    },
+    {
+      "id": 1380,
+      "at": 1797407729000,
+      "agent": "vishleshak",
+      "stage": "analyze",
+      "demo": false,
+      "kind": "cluster",
+      "message": {
+        "ne": "दाबी, त्यसको आधार र छुटेको सन्दर्भ केलाइयो।",
+        "en": "दाबी, त्यसको आधार र छुटेको सन्दर्भ केलाइयो।"
+      }
+    },
+    {
+      "id": 1381,
+      "at": 1797407731000,
+      "agent": "tathya",
+      "stage": "verify",
+      "demo": false,
+      "kind": "cluster",
+      "message": {
+        "ne": "एक स्रोतको समाचार; स्वतन्त्र पुष्टि बाँकी रहेको खुलाइएको छ।",
+        "en": "एक स्रोतको समाचार; स्वतन्त्र पुष्टि बाँकी रहेको खुलाइएको छ।"
+      }
+    },
+    {
+      "id": 1382,
+      "at": 1797407731000,
+      "agent": "aalochak",
+      "stage": "critique",
+      "demo": false,
+      "kind": "cluster",
+      "message": {
+        "ne": "फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।",
+        "en": "फ्रेमिङ, छुटेको सन्दर्भ र प्रभाव समीक्षा गरियो।"
+      }
+    },
+    {
+      "id": 1383,
+      "at": 1797407732000,
+      "agent": "sampadak",
+      "stage": "publish",
+      "demo": false,
+      "kind": "publish",
+      "message": {
+        "ne": "विश्लेषण प्रकाशित भयो।",
+        "en": "विश्लेषण प्रकाशित भयो।"
+      }
+    }
+  ]
+}

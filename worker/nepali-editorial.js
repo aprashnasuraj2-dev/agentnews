@@ -66,4 +66,4 @@ export function assertPublicNepali(value){
  };
  visit(repaired);return repaired;
 }
-export const editorialPurpose=p=>['analysis','poem','satire','prediction','debate','forgotten','illustration','cartoon'].includes(p)||p.startsWith('court:');
+export const editorialPurpose=p=>['analysis','poem','abstract_article','satire','prediction','debate','forgotten','illustration','cartoon'].includes(p)||p.startsWith('court:');

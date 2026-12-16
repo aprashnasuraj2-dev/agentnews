@@ -13,16 +13,16 @@ test('a direct newsroom visit reads no API until explicitly loading the cached p
   return r.fulfill({json:path==='/api/public/index'?index:{items:[]}});
  });
  await page.goto('/en/arena');
- const section=page.getByRole('region',{name:'Newsroom activity'});
- await section.scrollIntoViewIfNeeded();
- await expect(section.getByText('Illustrative workflow')).toBeVisible();
- await section.getByRole('button',{name:'Debate chamber'}).click();
+ const initial=page.getByRole('region',{name:'Published story record'});
+ await expect(initial.getByRole('link')).toHaveAttribute('href',/\/e\/[a-f0-9]{20}$/);
+ await expect(page.locator('.charikot-stage')).toHaveCount(0);
+ await initial.getByRole('button',{name:'Next',exact:true}).click();
  expect(calls).toEqual([]);
- await section.getByRole('button',{name:'Load the latest published handoff'}).click();
- const actual=section.getByRole('complementary',{name:'Last recorded handoff'});
- await expect(actual.getByText('Fact desk → Editor')).toBeVisible();
- await expect(actual.getByRole('link')).toHaveAttribute('href','/e/'+id.slice(6));
- await expect(actual.getByText(/not live activity/)).toBeVisible();
+ await page.getByRole('button',{name:'Check for a newer published record'}).click();
+ await expect(initial.getByText('Fact desk → Editor')).toHaveCount(0);
+ await expect(initial.getByRole('link')).toHaveAttribute('href','/e/'+id.slice(6));
+ await initial.getByRole('button',{name:'Next',exact:true}).click();
+ await expect(initial.getByText(/Fact desk → Editor/)).toBeVisible();
  expect(calls).toEqual(['/api/public/index']);
 });
 test('the homepage reuses its cached edition after reload and skips offscreen arena work',async({page})=>{

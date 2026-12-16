@@ -1,0 +1,11 @@
+.experience{display:grid;gap:1.25rem;max-width:62rem;margin-inline:auto}
+.record,.scene{padding:clamp(1rem,3vw,2rem);border:1px solid var(--border,#878787);border-radius:1rem}
+.record h2,.scene h2{margin:.5rem 0;line-height:1.45}
+.tag{font-weight:700;letter-spacing:.045em}
+.steps,.controls{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.steps{list-style:none;padding:0}
+.steps button,.controls button,.scene>button{padding:.48rem .72rem;border:1px solid currentColor;border-radius:.6rem}
+.steps button[aria-current=step]{text-decoration:underline;text-underline-offset:.3rem;font-weight:700}
+.active{padding:.75rem 1rem;border-inline-start:3px solid currentColor;margin-block:.75rem}
+.record details{margin-top:1rem}
+.scene canvas{margin-top:.5rem}
