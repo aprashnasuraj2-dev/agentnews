@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
-import {route,ui} from '@/lib/i18n';
+import {route} from '@/lib/i18n';
 import {useEdition} from './preferences';
 import styles from './home-arena.module.css';
 
 const Floor=lazy(()=>import('./newsroom-floor').then(module=>({default:module.NewsroomFloor})));
 
 export function HomeArena(){
- const {lang,t}=useEdition(),ne=lang==='ne';
+ const {lang}=useEdition(),ne=lang==='ne';
  const viewport=useRef<HTMLDivElement>(null);
  const [near,setNear]=useState(false);
  useEffect(()=>{
@@ -31,7 +31,7 @@ export function HomeArena(){
  return <section id="agent-arena" className={styles.arena} aria-labelledby="home-arena-title">
   <header className={styles.intro}>
    <span className={styles.eyebrow}>{ne?'खबर बन्ने क्रम':'Behind a story'}</span>
-   <h2 id="home-arena-title">{t(ui.arena)}</h2>
+   <h2 id="home-arena-title">{ne?'एजेन्ट एरिना':'Agent Arena'}</h2>
    <p>{ne?'स्रोत सङ्कलकबाट लेखक हुँदै सम्पादकसम्म खबर कसरी पुग्छ, हेर्नुहोस्।':'See how a story passes from source collector to writer to editor.'}</p>
    <span className={styles.disclosure}>{ne?'कार्यप्रवाहको झलक, प्रत्यक्ष विवरण होइन।':'A workflow preview, not live activity.'}</span>
    <Link href={route(lang,'arena')} prefetch={false} className={styles.open}>{ne?'समाचारकक्ष खोल्नुहोस्':'Open the newsroom'} <span aria-hidden="true">↗</span></Link>
