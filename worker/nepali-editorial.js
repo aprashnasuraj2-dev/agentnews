@@ -32,12 +32,12 @@ export function honorificViolation(value){
  return false;
 }
 const lexicalRepairs=[
- [/अवधी/gu,'अवधि'],[/छोटे व्यवसाय/gu,'साना व्यवसाय'],[/पुर्नारम्भ/gu,'पुनरारम्भ'],
+ [/चिकित्सको(?=$|[ \t।,!?;:])/gu,'चिकित्सकको'],[/स्वास्थ्य मंत्रालय/gu,'स्वास्थ्य मन्त्रालय'],[/आँकडा/gu,'तथ्याङ्क'],[/रोगीहरू/gu,'बिरामीहरू'],[/बढाइदेखि/gu,'वृद्धिपछि'],[/नियमन तंत्र/gu,'नियमन संयन्त्र'],[/अवधी/gu,'अवधि'],[/छोटे व्यवसाय/gu,'साना व्यवसाय'],[/पुर्नारम्भ/gu,'पुनरारम्भ'],
  [/\bG20\b/gu,'जी–२०'],[/जी–२०मा/gu,'जी–२० मा'],[/\bAI\b/gu,'एआई'],[/ट्रंप/gu,'ट्रम्प'],[/पुर्तिन/gu,'पुटिन'],[/उहोंने/gu,'उहाँले'],[/युरोपीय/gu,'युरोपेली'],[/\bदो\b/gu,'दुई'],[/एवँ/gu,'र'],[/एनर्जी/gu,'ऊर्जा'],[/ईंधन/gu,'इन्धन'],[/बाजार/gu,'बजार'],[/वैश्विक/gu,'विश्वव्यापी'],[/मुलाकात/gu,'भेट'],[/डिनर/gu,'रात्रिभोज'],[/निवेश/gu,'लगानी'],[/संभावना/gu,'सम्भावना'],[/सलाह/gu,'सल्लाह'],[/स्टॉक/gu,'सेयर'],[/ट्रेंड/gu,'प्रवृत्ति'],[/दाबा/gu,'दाबी'],[/सटीक/gu,'ठ्याक्कै'],[/मॉडल/gu,'मोडल'],[/कैमरा/gu,'क्यामेरा'],[/यूक्रेन/gu,'युक्रेन'],[/रशिया/gu,'रुस'],[/दिसम्बर/gu,'डिसेम्बर'],[/\bऔर\b/gu,'र'],[/खतरा/gu,'जोखिम'],[/आबादी/gu,'जनसंख्या'],[/मजबूत/gu,'बलियो'],[/गुणवत्ता/gu,'गुणस्तर'],[/वापसी/gu,'फिर्ता'],[/दुसरा/gu,'दोस्रो'],[/\bबडा\b/gu,'ठूलो'],[/द्धारा/gu,'द्वारा'],[/के बाद/gu,'पछि'],[/बन गया/gu,'बनेको छ'],[/हर एक/gu,'हरेक'],[/एआई\s+को/gu,'एआईको'],[/विषयहरूको बारेमा/gu,'विषयमा'],[/को बारेमा/gu,'बारे']
 ];
 export function repairNewsroomLexicon(value){
  if(typeof value!=='string')return value;
- let out=value.normalize('NFC');for(const [pattern,replacement] of lexicalRepairs)out=out.replace(pattern,replacement);return out.replace(/\s+([।,!?;:])/gu,'$1').replace(/\s{2,}/gu,' ');
+ let out=value.normalize('NFC');for(const [pattern,replacement] of lexicalRepairs)out=out.replace(pattern,replacement);return out.replace(/\r\n?/gu,'\n').replace(/[^\S\n]+([।,!?;:])/gu,'$1').replace(/[^\S\n]{2,}/gu,' ').replace(/\n[ \t]*\n(?:[ \t]*\n)*/gu,'\n\n');
 }
 export function repairHonorifics(value){
  if(typeof value!=='string')return value;
@@ -49,7 +49,7 @@ export function repairHonorifics(value){
 export function repairPublicNepali(value){
  const visit=(v,k='')=>{
   if(['excerpt','original_headline','source_headlines_ne','entities_ne'].includes(k))return v;
-  if(typeof v==='string')return (k.endsWith('_ne')||/^line_\d\d$/.test(k))?repairNewsroomLexicon(repairHonorifics(v)):v;
+  if(typeof v==='string')return (k.endsWith('_ne')||/^line_\d\d$/.test(k))?v.split(/(“[^”]*”|‘[^’]*’|"[^"\n]*")/u).map((part,i)=>i%2?part:repairNewsroomLexicon(repairHonorifics(part))).join(''):v;
   if(Array.isArray(v))return v.map(x=>visit(x,k));
   if(v&&typeof v==='object'){for(const [key,x] of Object.entries(v))v[key]=visit(x,key);return v}
   return v;
