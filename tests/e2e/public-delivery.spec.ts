@@ -25,24 +25,24 @@ test('a direct newsroom visit reads no API until explicitly loading the cached p
  await expect(initial.getByText(/Fact desk → Editor/)).toBeVisible();
  expect(calls).toEqual(['/api/public/index']);
 });
-test('the homepage reuses its cached edition after reload and skips offscreen arena work',async({page})=>{
+test('the cached edition survives reload and opens a recorded newsroom story without polling',async({page})=>{
  let offline=false;const apiCalls:string[]=[];
  await page.route('**/api/**',r=>{const p=new URL(r.request().url()).pathname;apiCalls.push(p);if(offline)return r.abort();return r.fulfill({json:p==='/api/public/index'?index:{items:[]}})});
  await page.setViewportSize({width:390,height:650});
  await page.goto('/en');
  await expect(page.getByRole('heading',{name:story.headline_ne,exact:true})).toBeVisible();
- await expect(page.locator('[data-arena-lazy="deferred"]')).toHaveCount(1);
  await expect(page.locator('.charikot-stage')).toHaveCount(0);
  const before=apiCalls.filter(p=>p==='/api/public/index').length;
- await page.locator('[data-arena-lazy]').scrollIntoViewIfNeeded();
- await expect(page.locator('.charikot-stage')).toHaveCount(1);
- await expect(page.getByRole('heading',{name:'Last recorded handoff'})).toBeVisible();
- expect(apiCalls.filter(p=>p==='/api/public/index').length).toBe(before);
- expect(apiCalls.some(p=>/agent|activity/.test(p))).toBe(false);
  offline=true;
  await page.reload();
  await expect(page.getByRole('heading',{name:story.headline_ne,exact:true})).toBeVisible();
  expect(apiCalls.filter(p=>p==='/api/public/index').length).toBe(before);
+ await page.getByRole('link',{name:'Open the newsroom'}).click();
+ const record=page.getByRole('region',{name:'Published story record'});
+ await expect(record.getByRole('link')).toHaveAttribute('href','/e/'+id.slice(6));
+ await expect(page.locator('.charikot-stage')).toHaveCount(0);
+ expect(apiCalls.filter(p=>p==='/api/public/index').length).toBe(before);
+ expect(apiCalls.some(p=>/agent|activity/.test(p))).toBe(false);
 });
 test('held Debate Court explains missing evidence and links to real alternatives',async({page})=>{
  const day=new Date(Date.now()+20_700_000).toISOString().slice(0,10);
