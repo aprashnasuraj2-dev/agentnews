@@ -57,3 +57,10 @@ test('an opinion of a public event remains visible separately from its straight-
  assert.equal(edition.editions[0].lead?.id,report.id);
  assert.equal(edition.desks.find(d=>d.category==='opinion')?.stories[0].id,opinion.id);
 });
+
+
+test('an ambiguous legacy headline uses specific reported Nepal context, not publisher language',()=>{
+  assert.deepEqual(classifyStoryDesk('politics','मन्त्रिपरिषद्को बैठक सुरु',undefined,'प्रकाशित रिपोर्टअनुसार काठमाडौँको सिंहदरबारस्थित मन्त्रिपरिषद् कार्यालयमा बैठक सुरु भयो।'),{category:'national',scope:'nepal'});
+  assert.deepEqual(classifyStoryDesk('politics','राष्ट्रपतिले अधिवेशन आह्वान गर्नुभयो',undefined,'नेपालको संविधानको धारा ९३ बमोजिम अनुरोध गरिएको थियो।'),{category:'national',scope:'nepal'});
+  assert.deepEqual(classifyStoryDesk('politics','इम्बोस्ड नम्बरप्लेट जडान ठप्प',undefined,'बीबीसी नेपालीले अदालतको फैसलाको प्रतीक्षा भइरहेको रिपोर्ट गरेको छ।'),{category:'politics',scope:'unclassified'});
+});

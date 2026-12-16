@@ -25,6 +25,7 @@ test('theme and locale controls work on current public shell',async({page})=>{
 });
 
 test('search empty state is usable without launch fixtures',async({page})=>{
+  await page.route('**/api/public/index',r=>r.fulfill({json:{ok:true,items:[]}}));
   await page.goto('/en/search');
   const box=page.getByRole('searchbox');
   await expect(box).toBeVisible();
@@ -206,4 +207,19 @@ test('both editions use the new publication identity and app icon',async({page})
   const manifest=await (await page.request.get('/manifest.webmanifest')).json();
   expect(manifest.name).toBe('NepaliAiAgent');
   expect(manifest.icons[0].src).toBe('/nepaliaiagent.svg');
+});
+
+test('the compact mobile cover puts the news before secondary furniture',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const published_at=Math.floor(Date.now()/1000)-180;
+ const items=[{id:'story_1234567890abcdef1234',category:'national',headline_ne:'काठमाडौँमा नयाँ समयतालिका सार्वजनिक',summary_ne:'सार्वजनिक यातायातको तालिकाबारे प्रकाशित निर्णय।',published_at},{id:'story_4321fedcba0987654321',category:'international',headline_ne:'विश्व वार्तामा नयाँ प्रस्ताव सार्वजनिक',summary_ne:'प्रस्ताव सार्वजनिक भएको छ तर अन्तिम निर्णय भएको छैन।',published_at:published_at-5}];
+ await page.route('**/api/public/index',r=>r.fulfill({json:{items}}));
+ await page.goto('/ne');
+ const main=page.getByRole('main');
+ await expect(main.locator('[data-edition="nepal"]').getByRole('heading',{level:3,name:items[0].headline_ne})).toBeVisible();
+ await expect(main.locator('[data-edition="world"]').getByRole('heading',{level:3,name:items[1].headline_ne})).toBeVisible();
+ const cover=await main.getByRole('heading',{name:'समाचार र विश्लेषण',exact:true}).boundingBox();
+ expect(cover?.y).toBeLessThan(250);
+ await expect(page.locator('.ticker')).toHaveCount(0);
+ await expect(page.locator('main + aside[role="note"]')).toHaveCount(1);
 });
