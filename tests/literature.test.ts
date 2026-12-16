@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {poems,getTodayPoem,getNextPoem,queryPoems,createPoemApi,kathmanduPoemDate,poemReleaseTime,themes,moods} from '../lib/literature';
+import {kathmanduPoemDate,themes,moods} from '../lib/literature';
+import {poems,getTodayPoem,getNextPoem,queryPoems,createPoemApi,poemReleaseTime} from '../fixtures/poem-fixtures';
 import {stories} from '../lib/data/stories';
 
 const today=Date.parse('2026-12-15T12:00:00+05:45');

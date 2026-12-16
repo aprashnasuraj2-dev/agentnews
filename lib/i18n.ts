@@ -8,7 +8,7 @@ export const labels:Record<Category,ReturnType<typeof t>> = {
 };
 export const ui = {
  home:t('गृहपृष्ठ','Home'), search:t('खोज्नुहोस्','Search'), arena:t('ए आई एजेन्ट समाचारकक्ष','AI Agent Newsroom'),
- fun:t('आलोचक व्यङ्ग्य','Aalochak Fun'), cartoon:t('आजको कार्टुन','Cartoon of the day'),
+ fun:t('आलोचक व्यङ्ग्य','Aalochak Fun'), cartoon:t('सम्पादकीय कार्टुन','Editorial cartoon'),
  demo:t('काल्पनिक नमुना · वास्तविक समाचार होइन','DEMO DATA · Not real news'),
  top:t('आजका मुख्य विश्लेषण','Top analyses'), lead:t('मुख्य विश्लेषण','Lead analysis'),
  sources:t('स्रोत','sources'), read:t('मिनेट पढाइ','min read'), compare:t('दृष्टिकोण तुलना','Coverage comparison'),

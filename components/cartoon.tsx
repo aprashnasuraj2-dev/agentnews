@@ -1,19 +1,36 @@
 'use client';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import Link from 'next/link';
 import {useEdition} from './preferences';
-import {CartoonArt} from './cartoon-art';
-import {cartoons} from '@/lib/data/cartoons';
-import {stories} from '@/lib/data/stories';
-import {launchStories} from '@/lib/api';
-import {secondsToKathmanduMidnight} from '@/lib/dates';
-import {route,labels,numeral} from '@/lib/i18n';
-import {categories,text,type Cartoon,type Category} from '@/lib/types';
-import {Demo} from './editorial';
-const t=text;
-const subscribe=(cb:()=>void)=>{const timer=setInterval(cb,1000);return()=>clearInterval(timer)};
-const now=()=>Math.floor(Date.now()/1000)*1000;
-function Countdown(){const {t:tr,pref}=useEdition();const time=useSyncExternalStore(subscribe,now,()=>Date.UTC(2026,11,15));const s=secondsToKathmanduMidnight(time);return <p className="muted">{tr(t('अर्को दैनिक समयचक्र','Next daily cycle'))}: {numeral([Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(v=>String(v).padStart(2,'0')).join(':'),pref.neDigits)} NPT · {tr(t('नमुना संग्रह स्वतः अद्यावधिक हुँदैन।','The demo archive does not generate new artwork.'))}</p>}
-export function CartoonCard({cartoon}:{cartoon:Cartoon}){const {lang}=useEdition();return <article><Demo show={cartoon.demo}/><Link href={route(lang,'cartoon/'+cartoon.date)}><CartoonArt cartoon={cartoon}/><h3><span lang="ne">{cartoon.title.ne}</span></h3></Link><p><span lang="ne">{cartoon.caption.ne}</span></p></article>}
-export function CartoonDetail({cartoon}:{cartoon:Cartoon}){const {lang,t:tr}=useEdition();const [stage,setStage]=useState(3);const [playing,setPlaying]=useState(false);const [reaction,setReaction]=useState('');const [notice,setNotice]=useState('');const svg=useRef<SVGSVGElement>(null);useEffect(()=>{if(!playing)return;const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;const timers=[setTimeout(()=>setStage(1),0),setTimeout(()=>setStage(2),reduced?0:1700),setTimeout(()=>{setStage(3);setPlaying(false)},reduced?0:3600)];return()=>timers.forEach(clearTimeout)},[playing]);function download(){if(!svg.current)return;const blob=new Blob([new XMLSerializer().serializeToString(svg.current)],{type:'image/svg+xml'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='aalochak-'+cartoon.date+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}return <section className="article"><div className="eyebrow"><Demo show={cartoon.demo}/>{tr(t('एआई सम्पादकीय कार्टुन · सांकेतिक चित्र','AI editorial cartoon · illustrative artwork'))}</div><h1>{tr(cartoon.title)}</h1><CartoonArt cartoon={cartoon} stage={stage} artRef={svg}/><p>{tr(cartoon.caption)}</p><Countdown/><div className="controls"><button className="primary" disabled={playing} onClick={()=>setPlaying(true)}>{tr(t('चित्र बन्ने प्रक्रिया','Watch the making of'))}</button>{[t('रेखाचित्र','Sketch'),t('मसी','Ink'),t('रङ','Color')].map((s,i)=><button key={i} className="outline" aria-pressed={stage===i+1} onClick={()=>{setPlaying(false);setStage(i+1)}}>{tr(s)}</button>)}</div><h2>{tr(t('यो कार्टुन किन?','Why this cartoon?'))}</h2><p><span lang="ne">{cartoon.symbolism.ne}</span></p><Link className="eyebrow" href={route(lang,'story/'+cartoon.storyId)}>{tr(t('सम्बन्धित विश्लेषण','Related analysis'))} →</Link><p className="muted">{tr(t('मौलिक सम्पादकीय एसभीजी चित्र; चित्रको तहहरूको पुनःप्रदर्शन, वास्तविक एजेन्ट रन होइन।','Original editorial SVG; layer-by-layer drawing replay, not a live agent run.'))}</p><div className="controls">{['👏','🙂','🤔'].map((r,i)=><button className="outline" key={r} aria-label={tr([t('ताली','Clap'),t('मुस्कान','Smile'),t('विचार','Think')][i])} aria-pressed={reaction===r} onClick={()=>setReaction(r)}>{r}{reaction===r?' ✓':''}</button>)}<button className="outline" disabled={stage!==3} onClick={download}>{tr(t('चित्र डाउनलोड','Download SVG'))}</button><button className="outline" onClick={async()=>{try{await navigator.clipboard.writeText(location.href);setNotice(tr(t('लिङ्क प्रतिलिपि भयो।','Link copied.')))}catch{setNotice(tr(t('प्रतिलिपि भएन।','Copy unavailable.')))}}}>{tr(t('साझा लिङ्क','Copy share link'))}</button></div><p role="status">{notice}</p><Link className="primary" href={route(lang,'cartoon/archive')}>{tr(t('कार्टुन सङ्ग्रह','Cartoon archive'))} →</Link></section>}
-export function CartoonArchive(){const {t:tr}=useEdition();const [category,setCategory]=useState<Category|''>('');const [date,setDate]=useState('');const filtered=cartoons.filter(c=>(!date||c.date===date)&&(!category||[...launchStories,...stories].find(s=>s.id===c.storyId)?.category===category));return <section className="page-title"><h1>{tr(t('कार्टुन सङ्ग्रह','Cartoon archive'))}</h1><div className="filters"><label>{tr(t('मिति','Date'))}<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>{tr(t('विषय','Topic'))}<select value={category} onChange={e=>setCategory(e.target.value as Category|'')}><option value="">{tr(t('सबै','All'))}</option>{categories.map(c=><option value={c} key={c}>{tr(labels[c])}</option>)}</select></label><button className="outline" onClick={()=>{setDate('');setCategory('')}}>{tr(t('फिल्टर हटाउनुहोस्','Clear filters'))}</button></div>{filtered.length?<div className="story-grid">{filtered.map(c=><CartoonCard cartoon={c} key={c.id}/>)}</div>:<p className="resource-state">{tr(t('यस छनोटमा चित्र छैन।','No cartoons match these filters.'))}</p>}</section>}
+import {route,numeral} from '@/lib/i18n';
+import {text as t} from '@/lib/types';
+
+export const publishedCartoonDate='2026-12-16';
+const title=t('ढोका खुल्यो, अब प्रश्न भित्र पसून्','The door is open. Now let the questions in.');
+const source='https://president.gov.np/functions-duties-and-powers-of-the-president-as-per-the-constitution-of-nepal/';
+function Illustration({label}:{label:string}){return <svg role="img" aria-label={label} viewBox="0 0 860 470" style={{width:'100%',height:'auto',display:'block'}} xmlns="http://www.w3.org/2000/svg">
+ <rect x="1" y="1" width="858" height="468" rx="12" fill="#f4ebd7" stroke="#d5c8aa" strokeWidth="2"/>
+ <path d="M50 389H810M322 389V149L559 74 796 149V389M315 149H801" fill="none" stroke="#213a48" strokeWidth="7" strokeLinejoin="round"/>
+ <path d="M352 169V374M750 169V374M378 169V374M724 169V374" stroke="#213a48" strokeWidth="6"/>
+ <path d="M469 385V184H648V385" fill="#213a48" stroke="#213a48" strokeWidth="6"/>
+ <path d="M487 195L582 164V369L487 388Z" fill="#a53047" stroke="#213a48" strokeWidth="5" strokeLinejoin="round"/>
+ <circle cx="568" cy="275" r="6" fill="#f5ddb4"/>
+ <path d="M582 381L628 314 760 388Z" fill="#f4c768" opacity=".9"/>
+ <g fill="#fffdf2" stroke="#213a48" strokeWidth="5" strokeLinejoin="round">
+  <path d="M83 215h125v70h-30l-32 31 4-31H83Z"/>
+  <path d="M188 113h129v74h-28l-32 30 4-30h-73Z"/>
+  <path d="M239 269h132v71h-30l-25 29 5-29h-82Z"/>
+ </g>
+ <g fontFamily="sans-serif" fontSize="48" fontWeight="700" textAnchor="middle" fill="#a53047"><text x="143" y="269">?</text><text x="252" y="170">?</text><text x="305" y="325">?</text></g>
+ <path d="M360 237q52-3 93 20m-22-20 24 20-27 12" fill="none" stroke="#a53047" strokeWidth="4" strokeLinecap="round"/>
+ <path d="M54 427H806" stroke="#b8a68b" strokeWidth="2"/>
+ </svg>}
+export function CartoonDetail(){const {lang,t:tr,pref}=useEdition();return <article className="article">
+ <p className="eyebrow">{tr(t('सम्पादकीय कार्टुन · विचार','Editorial cartoon · opinion'))}</p>
+ <h1>{tr(title)}</h1><p><time dateTime={publishedCartoonDate}>{numeral(publishedCartoonDate,pref.neDigits)}</time> · {tr(t('नेपाल समय','Nepal time'))}</p>
+ <figure><Illustration label={tr(t('संसदको खुला ढोकातर्फ प्रश्नचिह्न बोकेका संवादका फोका अघि बढ्दैछन्।','Speech bubbles carrying question marks approach an open parliamentary door.'))}/><figcaption>{tr(t('प्रतीकात्मक चित्र; वास्तविक दृश्य वा तस्बिर होइन।','Symbolic artwork; not a depiction or photograph of an actual scene.'))}</figcaption></figure>
+ <h2>{tr(t('चित्रको सन्दर्भ','The reporting behind the cartoon'))}</h2>
+ <p>{tr(t('प्रतिनिधिसभाको अधिवेशन आह्वानबारेको समाचारबाट यो रूपक बनेको हो। बैठक बोलाउने संवैधानिक बाटो खुल्नु र त्यहाँ उठेका सार्वजनिक प्रश्नको जवाफ आउनु फरक कुरा हुन्। खुला ढोका प्रक्रियाको प्रतीक हो; भित्र पस्न खोजिरहेका प्रश्नचिह्न जवाफदेहिताको।','This metaphor follows reporting on the summoning of the House of Representatives. Opening the constitutional path to a sitting is not the same as answering the public questions it brings. The door stands for procedure; the questions represent accountability.'))}</p>
+ <ul><li><Link href={route(lang,'story/story_313d9396a4bac50b800b')}>{tr(t('सम्बन्धित समाचार र विश्लेषण','Read the related reporting and analysis'))}</Link></li><li><a href={source} target="_blank" rel="noopener noreferrer">{tr(t('राष्ट्रपति कार्यालय: संविधानको धारा ९३(३)','Office of the President: Constitution, Article 93(3)'))} ↗</a></li></ul>
+ <Link href={route(lang,'cartoon/archive')}>{tr(t('कार्टुन सङ्ग्रह','Cartoon archive'))} →</Link>
+ </article>}
+export function CartoonArchive(){const {lang,t:tr,pref}=useEdition();return <section className="page-title"><h1>{tr(t('कार्टुन सङ्ग्रह','Cartoon archive'))}</h1><article className="panel"><p><time dateTime={publishedCartoonDate}>{numeral(publishedCartoonDate,pref.neDigits)}</time></p><h2><Link href={route(lang,'cartoon/'+publishedCartoonDate)}>{tr(title)}</Link></h2><p>{tr(t('प्रतिनिधिसभा अधिवेशनबारे प्रकाशित समाचारमा आधारित सम्पादकीय चित्र।','An editorial cartoon based on published reporting about the House of Representatives.'))}</p></article></section>}

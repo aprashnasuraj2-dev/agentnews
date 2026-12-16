@@ -154,3 +154,17 @@ test('article links preserve identity, article details, Nepal time and public mo
   await expect(page.getByText(second.summary_ne,{exact:true})).toBeVisible();
   await expect(page.locator('article.article').getByText(first.summary_ne,{exact:true})).toHaveCount(0);
 });
+
+test('public desks use published content and never fall back to editorial fixtures',async({page,request})=>{
+ const story={id:'story_22222222222222222222',headline_ne:'प्रकाशित प्रतिवेदनको नतिजा',summary_ne:'प्रतिवेदनमा प्रकाशित तथ्यको सार।',analysis_ne:'प्रतिक्रियाभन्दा प्रमाणलाई प्राथमिकता दिइएको छ।',impact_ne:'सार्वजनिक पक्षलाई आवश्यक सन्दर्भ उपलब्ध हुन्छ।',missing_ne:'अर्को सूचना आवश्यक छ।',category:'market',published_at:Math.floor(Date.now()/1000),sources:[{article_id:'real-source',outlet_name:'नेपाल राष्ट्र बैंक',headline_ne:'प्रकाशित आधिकारिक प्रतिवेदन',url:'https://www.nrb.org.np/'}],claims:[{id:'real-claim',text_ne:'आधिकारिक प्रतिवेदन सार्वजनिक भएको छ।',explanation_ne:'सम्बन्धित प्रतिवेदन प्रकाशित छ।',status:'supported'}]};
+ const demo={...story,id:'story-01',is_demo:1,headline_ne:'काल्पनिक परीक्षण शीर्षक'};
+ await page.route('**/api/public/index*',r=>r.fulfill({json:{items:[story,demo]}}));
+ await page.route('**/api/public/fun*',r=>r.fulfill({json:{items:[{id:'satire-published',story_id:story.id,title_ne:'प्रकाशित व्यङ्ग्य शीर्षक',kind:'satire',body_ne:'सम्पादकीय व्यङ्ग्यको प्रकाशित पाठ।'},{id:'private-demo',story_id:'story-01',title_ne:demo.headline_ne,kind:'satire',body_ne:'प्रदर्शन सामग्री'}]}}));
+ const checks=[['briefing','प्रतिवेदनमा प्रकाशित तथ्यको सार।'],['fact-check','आधिकारिक प्रतिवेदन सार्वजनिक भएको छ।'],['market','२,६४८.९०'],['outlets','प्रकाशित आधिकारिक प्रतिवेदन'],['digest',story.headline_ne],['week-in-review',story.headline_ne],['fun','प्रकाशित व्यङ्ग्य शीर्षक'],['cartoon','The door is open. Now let the questions in.']];
+ for(const [path,expected] of checks){
+   await page.goto('/en/'+path);
+   await expect(page.getByRole('main').getByText(expected,{exact:true}).first()).toBeVisible();
+   await expect(page.getByRole('main').getByText(demo.headline_ne,{exact:true})).toHaveCount(0);
+ }
+ expect((await request.get('/launch-edition.json')).status()).toBe(404);
+});
