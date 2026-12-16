@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // @ts-expect-error Worker JavaScript module
 import {honorificViolation,assertPublicNepali,repairPublicNepali,repairNewsroomLexicon,editorialPurpose,NEPALI_EDITORIAL_POLICY} from '../worker/nepali-editorial.js';
 // @ts-expect-error Worker JavaScript module
-import {unsupportedNumericTokens} from '../worker/editorial.js';
+import {unsupportedNumericTokens,stripUnsupportedNumericSentences,newsEvidenceDepth,newsEditorialPrompt,addVerificationNote,newsContract,validateStory} from '../worker/editorial.js';
 
 test('detect explicit low-register verbs for human subjects',()=>{
  for(const s of ['राष्ट्रपतिले संसद् अधिवेशन बोलायो।','राष्ट्रपति रामचन्द्र पौडेलले अधिवेशन बोलायो।','प्रधानमन्त्रीले भन्यो।','मन्त्रीले निर्णय गर्‍यो।','उहाँले बतायो।'])assert.equal(honorificViolation(s),true,s);
@@ -40,4 +40,29 @@ test('newsroom lexicon normalizes common English and Hindi calques without touch
  const x=repairPublicNepali({summary_ne:'वैश्विक एनर्जी बाजारमा निवेशको संभावना',evidence:[{excerpt:'G20 Energy AI market'}]});
  assert.equal(x.summary_ne,'विश्वव्यापी ऊर्जा बजारमा लगानीको सम्भावना');
  assert.equal(x.evidence[0].excerpt,'G20 Energy AI market');
+});
+
+test('one substantive source can support deeper reporting without claiming corroboration',()=>{
+ const lead={snippet:'विस्तृत तथ्य र सन्दर्भ। '.repeat(30)},short={snippet:'स्रोतको सीमित भनाइ। '.repeat(5)};
+ assert.equal(newsEvidenceDepth([lead],{singleSource:true}),'feature');
+ assert.equal(newsEvidenceDepth([{snippet:'स्रोतमा थप तथ्य खुलेका छन्। '.repeat(11)}],{singleSource:true}),'standard');
+ assert.equal(newsEvidenceDepth([short,short],{singleSource:false}),'brief');
+ assert.equal(newsEvidenceDepth([{snippet:''},lead],{singleSource:true}),'brief');
+ assert.match(newsEditorialPrompt('feature',true),/230–380 Nepali words/);
+ assert.match(newsEditorialPrompt('feature',true),/never imply independent confirmation/);
+ assert.match(newsEditorialPrompt('brief',true),/Do not pad sparse evidence/);
+ assert.match(newsEditorialPrompt('standard',false),/No mandatory geographic angle/);
+});
+test('numerical evidence checks preserve analysis paragraphs and story-specific unanswered questions',()=>{
+ const first='प्रतिवेदनमा सार्वजनिक खर्च उल्लेख छ।',second='स्वीकृत खर्च २५ प्रतिशत बढेको छ।',third='खर्चको नतिजा भने खुलाइएको छैन।';
+ assert.equal(stripUnsupportedNumericSentences(first+'\n\n'+second+' '+third,'खर्चको विवरण'),first+'\n\n'+third);
+ assert.equal(stripUnsupportedNumericSentences(first+'\n\n'+second,'खर्च २५ प्रतिशत बढ्यो'),first+'\n\n'+second);
+ const missing='निर्णयको आधारपत्र सार्वजनिक भएको हो कि होइन?';
+ const withNote=addVerificationNote(missing,true);
+ assert.match(withNote,/^निर्णयको आधारपत्र/);
+ assert.match(withNote,/स्वतन्त्र स्रोतबाट पुष्टि हुन बाँकी/);
+ assert.equal(addVerificationNote(withNote,true),withNote);
+ assert.equal(addVerificationNote(missing,false),missing);
+ assert.equal(newsContract().properties.impact_ne.minLength,0);
+ assert.equal(validateStory({headline_ne:'समितिको निर्णयबारे छलफल',summary_ne:first,impact_ne:''}).impact_ne,'');
 });

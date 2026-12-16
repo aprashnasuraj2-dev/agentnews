@@ -12,7 +12,7 @@ export const ui = {
  demo:t('काल्पनिक नमुना · वास्तविक समाचार होइन','DEMO DATA · Not real news'),
  top:t('आजका मुख्य विश्लेषण','Top analyses'), lead:t('मुख्य विश्लेषण','Lead analysis'),
  sources:t('स्रोत','sources'), read:t('मिनेट पढाइ','min read'), compare:t('दृष्टिकोण तुलना','Coverage comparison'),
- missing:t('के छुटेको छ?','What is missing?'), impact:t('नेपालका लागि अर्थ','Why it matters for Nepal'),
+ missing:t('के छुटेको छ?','What is missing?'),
  analysis:t('आलोचनात्मक विश्लेषण','Critical analysis'), methodology:t('कार्यविधि','Methodology'),
  outlets:t('स्रोत परिचय','Outlets'), saved:t('सुरक्षित समाचार','Saved stories'), fact:t('तथ्य परीक्षण','Fact-check hub'),
  corrections:t('सुधार अभिलेख','Corrections'), subscribe:t('न्युजलेटर','Newsletter'), offline:t('इन्टरनेट सम्पर्क छैन','Offline'),
