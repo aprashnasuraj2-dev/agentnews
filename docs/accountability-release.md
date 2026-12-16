@@ -23,3 +23,7 @@ Two simulated advocates plus judge in one model call; their evidence IDs must be
 
 ## Release gates
 Run npm run typecheck, npm run lint, npm test, npm run build and browser/accessibility tests. Confirm D1 migration on staging or backup; confirm Worker qualification, schedule, snapshot rebuild and all three Pages routes, including empty/held states and idempotent redelivery. Review quota metrics and confirm no secret or review-only story leakage before promotion.
+
+## Follow-up Desk retirement
+
+The Follow-up Desk is no longer public or scheduled. Prediction and debate continue independently. Existing historical records are retained; no follow-up searches run.

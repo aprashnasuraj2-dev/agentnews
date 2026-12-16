@@ -6,7 +6,7 @@ import {onRequestGet as publicSitemap} from '../functions/sitemap.xml.js';
 import {releaseProbe,RELEASE_PROBE_ID,RELEASE_PROBE_KINDS} from './release-probe.js';
 import {abstractSlotsForTick,publishEditorAbstract,runAbstractSlot} from './abstract-articles.js';
 import {persistWork,pumpWork,executeWork,deferred} from './durable-work.js';
-import {runAccountability,checkForgotten,accountabilityResponse,publishAccountability} from './accountability.js';
+import {runAccountability,accountabilityResponse,publishAccountability} from './accountability.js';
 import {correctStory} from './corrections.js';
 import {searchPublisher,corroboratePublisher} from './source-diversity.js';
 import {blockedLeadIdSql,leadSourceAllowed,preferredLeadIdSql} from './source-lead-policy.js';
@@ -217,7 +217,7 @@ async function handleCleanup(env){
     for(let i=0;i<10;i++){const r=await env.DB.prepare(`DELETE FROM raw_articles WHERE id IN (SELECT r.id FROM raw_articles r WHERE r.fetched_at<?1 AND r.status IN ('new','ignored','error','analyzed') AND NOT EXISTS(SELECT 1 FROM story_sources ss WHERE ss.article_id=r.id) LIMIT 500)`).bind(raw).run();discarded+=r.meta?.changes||0;if((r.meta?.changes||0)<500)break}
     for(let i=0;i<10;i++){const r=await env.DB.prepare(`DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs WHERE finished_at IS NOT NULL AND finished_at<?1 LIMIT 500)`).bind(logs).run();deleted+=r.meta?.changes||0;if((r.meta?.changes||0)<500)break}
     await env.DB.prepare('DELETE FROM research_cache WHERE expires_at<?1').bind(nowSec()).run();await env.DB.prepare('DELETE FROM external_quota_windows WHERE updated_at<?1').bind(nowSec()-40*86400).run();
-    await rebuildPublicSnapshots(env,{full:false});for(const kind of ['forgotten','prediction','debate'])await publishAccountability(env,kind);
+    await rebuildPublicSnapshots(env,{full:false});for(const kind of ['prediction','debate'])await publishAccountability(env,kind);
     await event(env,runId,'सम्पादक','cleanup','पुरानो अस्थायी सामग्री हटाइयो; प्रकाशित सामग्री र कविता स्थायी राखियो; सार्वजनिक index snapshot मर्मत गरियो।',{clearedRaw:cleared,discardedRaw:discarded,deletedRuns:deleted});
     await finishRun(env,runId,'succeeded');
   }catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
@@ -279,7 +279,7 @@ async function handleTick(env,job){
    await env.DB.prepare("UPDATE stories SET status='rejected' WHERE status IN ('draft','review') AND updated_at<?1").bind(nowSec()-86400).run();
    await env.DB.prepare("UPDATE raw_articles SET status='analyzed' WHERE status='queued' AND EXISTS(SELECT 1 FROM story_sources ss JOIN stories st ON st.id=ss.story_id WHERE ss.article_id=raw_articles.id AND st.status IN ('published','corrected'))").run();
    await env.DB.prepare("UPDATE raw_articles SET status='new' WHERE status='queued' AND fetched_at>=?1 AND NOT EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis:'||raw_articles.id) AND NOT EXISTS(SELECT 1 FROM story_sources ss WHERE ss.article_id=raw_articles.id)").bind(nowSec()-86400).run();
-   for(const body of [{type:'poem',date:day},{type:'accountability',kind:'prediction',day},{type:'accountability',kind:'debate',day},{type:'forgotten_check',day},{type:'satire',day}])await enqueue(env,body);
+   for(const body of [{type:'poem',date:day},{type:'accountability',kind:'prediction',day},{type:'accountability',kind:'debate',day},{type:'satire',day}])await enqueue(env,body);
    // Creative work has its own opportunity, outside the news publication window.
    await pumpWork(env,'poem');
    return
@@ -293,7 +293,6 @@ async function handleTick(env,job){
  if(phase.minute===10)await pumpWork(env,'accountability');
  else if(phase.minute===20)await pumpWork(env,'satire');
  else if(phase.minute===30)await pumpWork(env,'accountability');
- else if(phase.minute===40)await pumpWork(env,'forgotten_check');
  const abstractSlots=env.ABSTRACT_ARTICLES_ENABLED==='false'?[]:abstractSlotsForTick(time);
  if(abstractSlots.length&&await lock(env,'abstract-dispatch:'+Math.floor(time/60000),7200)){
    for(const body of abstractSlots)await persistWork(env,body);
@@ -326,7 +325,7 @@ async function handleReleaseProbe(env,job){
  try{const x=await releaseProbe(env,job.kind);await completeInvocation(env,operationKey);await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:env.__trace?.length||1});}
  catch(e){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,(e?.code==='NEWSROOM_DEFER'||e?.code==='COURT_STAGE_NEXT')?'skipped':'failed',{error:String(e?.message||e).slice(0,300),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e;}
 }
-async function consume(env,job){switch(job.type){case'release_probe':return handleReleaseProbe(env,job);case'durable_work':return executeWork(env,job,consume);case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return checkForgotten(env,job.day);case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'editorial_probe':return handleEditorialProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['forgotten','prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'corroborate_hourly':return corroborateHourly(env);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'abstract_article':return runAbstractSlot(env,job,{startRun,finishRun});case'publish_abstract':return publishEditorAbstract(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
+async function consume(env,job){switch(job.type){case'release_probe':return handleReleaseProbe(env,job);case'durable_work':return executeWork(env,job,consume);case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return;case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'editorial_probe':return handleEditorialProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'corroborate_hourly':return corroborateHourly(env);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'abstract_article':return runAbstractSlot(env,job,{startRun,finishRun});case'publish_abstract':return publishEditorAbstract(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){
   const category=url.searchParams.get('category'),search=String(url.searchParams.get('search')||'').trim().slice(0,80),page=Math.max(1,Number(url.searchParams.get('page'))||1),pageSize=Math.max(1,Math.min(24,Number(url.searchParams.get('pageSize')||url.searchParams.get('limit'))||12)),offset=(page-1)*pageSize,maxFraming=Number(url.searchParams.get('maxFraming'))||100,days=Math.max(0,Math.min(365,Number(url.searchParams.get('days'))||0)),cutoff=days?nowSec()-days*86400:0,sort=url.searchParams.get('sort')==='coverage'?'source_count DESC,published_at DESC':'published_at DESC';
   const clauses=["status='published'","published_at IS NOT NULL","framing_score<=?1","published_at>=?2"],args=[maxFraming,cutoff];if(category){clauses.push('category=?'+(args.length+1));args.push(category)}if(search){clauses.push("(headline_ne LIKE ?"+(args.length+1)+" OR summary_ne LIKE ?"+(args.length+2)+")");args.push('%'+search+'%','%'+search+'%')}
@@ -372,7 +371,7 @@ export default{
     try{
       let response;
       if(path==='/api/health')response=j({ok:true});
-      else if(path.startsWith('/api/public/accountability/')){if(request.method!=='GET')response=err('method not allowed',405);else{const kind=path.slice('/api/public/accountability/'.length);const canonical=new Request(url.origin+'/api/public/accountability/'+kind);response=await cachedGet(canonical,ctx,300,()=>accountabilityResponse(env,kind));}}
+      else if(path.startsWith('/api/public/accountability/')){if(request.method!=='GET')response=err('method not allowed',405);else{const kind=path.slice('/api/public/accountability/'.length);if(kind==='forgotten')return err('not found',404);const canonical=new Request(url.origin+'/api/public/accountability/'+kind);response=await cachedGet(canonical,ctx,300,()=>accountabilityResponse(env,kind));}}
       else if(path==='/api/stories')response=await cachedGet(request,ctx,120,()=>storyList(env,url));
       else if(path.startsWith('/api/stories/'))response=await cachedGet(request,ctx,600,()=>detail(env,decodeURIComponent(path.slice(13))));
       else if(path==='/api/poem/today')response=await cachedGet(request,ctx,900,()=>todayPoem(env));

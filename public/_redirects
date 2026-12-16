@@ -5,3 +5,9 @@
 /ne/local /ne/ 301
 /en/local/ /en/ 301
 /en/local /en/ 301
+
+# The Follow-up Desk has been retired.
+/ne/forgotten/ /ne/ 301
+/ne/forgotten /ne/ 301
+/en/forgotten/ /en/ 301
+/en/forgotten /en/ 301

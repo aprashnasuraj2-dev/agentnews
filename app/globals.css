@@ -14,13 +14,13 @@
 
 
 /* Accountability: reading-first editorial formats, responsive and theme-aware. */
-.court-case,.forgotten-case{max-width:900px;margin:2.2rem auto;padding:clamp(16px,4vw,42px);background:var(--surface);border-top:3px double var(--ink);border-bottom:1px solid var(--line);min-width:0}
-.court-case>h2,.forgotten-case>h2{font-size:clamp(1.7rem,4vw,2.75rem);line-height:1.4;margin:.65rem 0 1rem}
-.court-case>a,.forgotten-case>a{color:var(--brand);font-size:.9rem;text-decoration:underline;text-underline-offset:3px}
-.court-transcript,.forgotten-dossier{margin-top:1.5rem;font-size:clamp(1rem,1.5vw,1.12rem)}
+.court-case{max-width:900px;margin:2.2rem auto;padding:clamp(16px,4vw,42px);background:var(--surface);border-top:3px double var(--ink);border-bottom:1px solid var(--line);min-width:0}
+.court-case>h2{font-size:clamp(1.7rem,4vw,2.75rem);line-height:1.4;margin:.65rem 0 1rem}
+.court-case>a{color:var(--brand);font-size:.9rem;text-decoration:underline;text-underline-offset:3px}
+.court-transcript{margin-top:1.5rem;font-size:clamp(1rem,1.5vw,1.12rem)}
 .court-disclaimer{font-size:.82rem;color:var(--muted)}
 .court-lede{font-size:1.18em;line-height:1.8;border-bottom:1px solid var(--line);padding-bottom:1rem}
-.court-rounds,.dossier-timeline{list-style:none;padding:0;margin:1.5rem 0}
+.court-rounds{list-style:none;padding:0;margin:1.5rem 0}
 .court-rounds{display:grid;gap:1.1rem}
 .court-turn{border-inline-start:4px solid var(--brand);padding:1rem 1.15rem;background:var(--paper);min-width:0}
 .court-turn.court-against{border-inline-start-color:var(--green);margin-inline-start:clamp(0px,3vw,40px)}
@@ -29,22 +29,12 @@
 .court-turn-heading span:first-child{font-weight:800;color:var(--brand)}
 .court-against .court-turn-heading span:first-child{color:var(--green)}
 .court-turn p{line-height:1.85;margin:.45rem 0 .65rem}
-.court-turn details,.dossier-leads{font-size:.85rem;color:var(--muted)}
-.court-turn summary,.dossier-leads summary{cursor:pointer;min-height:28px}
-.court-turn li,.forgotten-dossier li{overflow-wrap:anywhere}
+.court-turn details{font-size:.85rem;color:var(--muted)}
+.court-turn summary{cursor:pointer;min-height:28px}
+.court-turn li{overflow-wrap:anywhere}
 .court-judgment{padding:1.4rem 0;border-top:3px double var(--ink);border-bottom:1px solid var(--line);margin:2rem 0 1.25rem}
 .court-question{padding:1rem 1.2rem;margin:1rem 0 1.5rem;border-inline-start:3px solid var(--gold);background:var(--gold-bg)}
-.dossier-status{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;justify-content:space-between;align-items:baseline;padding:.85rem 0;border-block:1px solid var(--line);margin-bottom:1.5rem}
-.dossier-status strong{color:var(--brand)}.dossier-status span{font-size:.88rem;color:var(--muted)}
-.forgotten-dossier>h3{margin-top:1.6rem}
-.dossier-timeline{border-inline-start:2px solid var(--line);padding-inline-start:1.2rem}
-.dossier-timeline>li{position:relative;padding:0 0 1.1rem .4rem}
-.dossier-timeline>li::before{content:"";position:absolute;inset-inline-start:-1.57rem;top:.45rem;width:.65rem;height:.65rem;background:var(--surface);border:2px solid var(--brand);border-radius:50%}
-.dossier-timeline time{display:block;color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums}
-.dossier-timeline a,.dossier-leads a{text-decoration:underline;text-underline-offset:3px}
-.dossier-timeline ul{padding-inline-start:1rem;margin:.5rem 0}
-.dossier-leads{border:1px solid var(--line);padding:.85rem;margin:1rem 0}
-@media(max-width:600px){.court-turn.court-for,.court-turn.court-against{margin-inline:0}.court-case,.forgotten-case{padding:16px}.court-turn{padding:12px}}
+@media(max-width:600px){.court-turn.court-for,.court-turn.court-against{margin-inline:0}.court-case{padding:16px}.court-turn{padding:12px}}
 
 .longform{margin:2.5rem 0;line-height:1.9;max-width:75ch}.longform-kicker{letter-spacing:.12em;font-size:.78rem;text-transform:uppercase;border-bottom:2px solid #a82337;padding-bottom:.6rem;color:var(--muted)}.longform section{margin:2rem 0}.longform h2{font-size:clamp(1.22rem,2.5vw,1.7rem);line-height:1.45;margin-bottom:.65rem}.longform p{font-size:1.08rem;line-height:1.95;margin:0;white-space:pre-line}.longform section:first-of-type p:first-letter{font-size:1.4em;font-weight:700}
 

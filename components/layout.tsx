@@ -28,7 +28,7 @@ export function Masthead(){
  const links=[{path:'',label:ui.home},...categories.map(c=>({path:'category/'+c,label:labels[c]})),
  {path:'market',label:t('बजार तथ्याङ्क','Market data')},{path:'fun',label:ui.fun},{path:'cartoon',label:ui.cartoon},
  {path:'literature',label:t('साहित्य · आजको कविता','Literature')},{path:'abstract',label:t('विचार प्रयोग','Abstract Articles')},
- {path:'arena',label:ui.arena},{path:'forgotten',label:t('बिर्सिएका खबर','Forgotten stories')},
+ {path:'arena',label:ui.arena},
  {path:'predictions',label:t('पूर्वानुमानको समीक्षा','Prediction ledger')},{path:'debate-court',label:t('बहस कक्ष','Debate court')}];
  const primaryPaths=new Set(['','category/national','category/international','category/economy','literature','abstract']);
  const selected=(url:string,section:string)=>path.replace(/\/$/,'')===url.replace(/\/$/,'')||
