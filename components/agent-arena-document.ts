@@ -144,7 +144,6 @@ html{overflow:hidden}
     <section id="arena" class="arena" role="tabpanel" aria-labelledby="tab-news">
       <div class="stagebar">
         <div class="stage-status"><span class="dot"></span><strong id="roomTitle">समाचारकक्ष · सम्पादकीय प्रवाह</strong></div>
-        <small id="engineStatus">HTML5 CANVAS · OFFLINE RENDER</small>
       </div>
       <div class="visual">
         <canvas id="backdrop" width="1120" height="690" aria-hidden="true"></canvas>
@@ -153,7 +152,6 @@ html{overflow:hidden}
       </div>
       <div class="footerbar">
         <div class="legend"><span><i class="swatch"></i> स्रोत / तथ्य</span><span><i class="swatch gold"></i> सम्पादकीय हस्तान्तरण</span><span><i class="swatch purple"></i> आलोचना / पुनःजाँच</span></div>
-        <div class="mini-meta">0 EXTRA REQUESTS · 0 AI CALLS</div>
       </div>
       <div class="ops"><div class="ops-head"><span id="opsTitle"></span><span id="opsStats"></span></div><div id="opsLog" class="ops-log"></div><div id="opsHex" class="ops-hex" aria-hidden="true"></div></div>
     </section>
@@ -179,7 +177,6 @@ html{overflow:hidden}
   </div>
   <footer class="below">
     <p class="mode-notice"><b>स्थानीय दृश्य</b> · कुनै API अनुरोध, AI inference वा background polling छैन।</p>
-    <p>एजेन्टमा क्लिक गरेर उसको भूमिका हेर्नुहोस्।</p>
   </footer>
 </main>
 <script>
