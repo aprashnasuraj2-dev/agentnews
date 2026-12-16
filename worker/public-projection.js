@@ -4,7 +4,7 @@ const sensitiveText=/(?:github\.com\/aprashnasuraj|workers\.dev|agentnews\.inter
 export function publicProjection(value){
  if(Array.isArray(value))return value.map(publicProjection);
  if(value&&typeof value==='object'){const out={};for(const [key,v] of Object.entries(value)){if(key==='editorial_credit'||restricted.has(key)||/secret|credential|password|api[_-]?key|receipt[_-]?pin/i.test(key))continue;if((key==='message'||key==='message_ne')&&typeof v==='string'&&sensitiveText.test(v)){out[key]='समाचारकक्षमा काम जारी छ।';continue}out[key]=publicProjection(v)}if(typeof value.id==='string'&&/^story_[a-z0-9_-]+$/.test(value.id)&&typeof value.headline_ne==='string'&&Number.isFinite(value.published_at)){
-  const names={nvidia:'NVIDIA',groq:'Groq',google:'Google',openrouter:'OpenRouter',gemini:'Google',cerebras:'Cerebras',cloudflare:'Cloudflare'};
+  const names={nvidia:'NVIDIA',groq:'Groq',google:'Google',openrouter:'OpenRouter',gemini:'Google',cerebras:'Cerebras',cloudflare:'Cloudflare',kilo:'Kilo','editorial-repair':'Editorial revision'};
   const provider=Object.hasOwn(names,value.provider)?names[value.provider]:null,model=value.model;
   if(provider&&typeof model==='string'&&/^[a-z0-9][a-z0-9._:/-]{0,149}$/i.test(model))out.editorial_credit=provider+' / '+model;
  }return out}

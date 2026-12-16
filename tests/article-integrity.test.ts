@@ -34,6 +34,7 @@ test('public footprint only shows a publisher article model, never execution met
  assert.deepEqual(publicProjection(data),{story:{id:'story_abc',headline_ne:'समाचार',published_at:1797360000,editorial_credit:'Groq / openai/gpt-oss-120b'},events:[{id:1}]});
  assert.equal(publicProjection({...data.story,model:'private: credential !'}).editorial_credit,undefined);
  assert.equal(publicProjection({...data.story,model:null,editorial_credit:'untrusted'}).editorial_credit,undefined);
+ assert.equal(publicProjection({...data.story,provider:'editorial-repair',model:'recorded-model'}).editorial_credit,'Editorial revision / recorded-model');
 });
 
 test('blocks known translation errors without blocking their accurate versions',()=>{
