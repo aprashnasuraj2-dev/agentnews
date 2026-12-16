@@ -17,7 +17,7 @@ export {RateGovernor} from './control-plane.js';
 import {analyzeArticle,createPoem,createSatire} from './editorial.js';
 import {researchStatus,searchDiscovery} from './research-tools.js';
 import {agentIdForName,publicAgentProfiles} from './agent-styles.js';
-import {newsroomPhase,MAX_NEWS_PER_TICK,freshAdmissionSlots} from './hourly-policy.js';
+import {newsroomPhase,freshAdmissionSlots,NEWS_MAX_AGE_SECONDS} from './hourly-policy.js';
 import {publishStorySnapshot,publishPoemSnapshots,publishFunSnapshot,rebuildPublicSnapshots} from './public-snapshots.js';
 
 const JSON_HEADERS={'content-type':'application/json; charset=utf-8','cache-control':'public, max-age=60, s-maxage=300','x-content-type-options':'nosniff'};
@@ -108,7 +108,7 @@ async function ingestSource(env,source,runId){
     const old=await env.DB.prepare('SELECT id,title,content_hash FROM raw_articles WHERE url=?1').bind(canonical).first();
     if(old){if(old.title!==item.title)await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(old.id,item.title,fetched).run();continue}
     const match=bestTitleCluster(item.title,recent);
-    const key=match?.row?.cluster_key||titleKey(item.title),status='new';
+    const key=match?.row?.cluster_key||titleKey(item.title),status=(item.publishedAt??fetched)<fetched-NEWS_MAX_AGE_SECONDS?'ignored':'new';
     await env.DB.prepare(`INSERT OR IGNORE INTO raw_articles(id,source_id,url,canonical_url,title,author,published_at,fetched_at,snippet,raw_text,content_hash,status,cluster_key)
       VALUES(?1,?2,?3,?3,?4,?5,?6,?7,?8,NULL,?9,?10,?11)`).bind(id,source.id,canonical,item.title,item.author||null,item.publishedAt,fetched,item.snippet||'',hash,status,key).run();
     await env.DB.prepare('INSERT OR IGNORE INTO headline_history(article_id,title,seen_at) VALUES(?1,?2,?3)').bind(id,item.title,fetched).run();
@@ -130,6 +130,7 @@ async function handleAnalyze(env,job){
   const runId=await startRun(env,'analyze','queue',job);let operationKey=null;
   try{
     const article=await env.DB.prepare('SELECT * FROM raw_articles WHERE id=?1').bind(job.articleId).first();if(!article||(!job.force&&['analyzed','ignored'].includes(article.status))){await finishRun(env,runId,'skipped');return}if((job.force&&['analyzed','ignored','error'].includes(article.status))||(!job.force&&article.status==='error')){await env.DB.prepare("UPDATE raw_articles SET status='queued' WHERE id=?1").bind(article.id).run();article.status='queued'}
+    if(!job.force&&(article.published_at??article.fetched_at)<nowSec()-NEWS_MAX_AGE_SECONDS){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status IN ('new','queued','error') AND NOT EXISTS(SELECT 1 FROM story_sources ss WHERE ss.article_id=raw_articles.id)").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'stale_news_6h'});return;}
     if(!(await hasQualifiedRoute(env,{requiresTools:false}))){if(env.__work)throw deferred('no_qualified_route',3600);await finishRun(env,runId,'skipped',{error:'no qualified inference route'});return}
     const source=await env.DB.prepare('SELECT * FROM sources WHERE id=?1').bind(article.source_id).first();if(!source)throw new Error('source missing');if(!job.force&&(!source.enabled||!inSourceDesk(source,{title:article.title,url:article.url}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'outside_active_news_desk'});return;}
     // Analysis uses only the hourly collected evidence bucket.
@@ -229,15 +230,19 @@ async function handleQualification(env,job){
 }
 async function handleCatalogRefresh(env){const runId=await startRun(env,'catalog_refresh','scheduled');try{const result=await refreshAllCatalogs(env),maintenance=await maintainFreeRoutes(env,{runId}),google=await qualifyGoogleBackup(env,{runId});await event(env,runId,'राउटर','catalog','प्रदायक model catalog refresh र सीमित Google backup qualification सम्पन्न।',{result,maintenance,google});await finishRun(env,runId,'succeeded',{requests:(maintenance.calls||0)+(google.calls||0)})}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function refillNews(env){
-  const now=nowSec(),cap=Math.max(2,Math.min(10,Number(env.NEWS_PENDING_LIMIT)||8)),age=Math.max(6,Math.min(48,Number(env.NEWS_BACKLOG_MAX_AGE_HOURS)||18))*3600;
+  const now=nowSec(),cap=4,age=NEWS_MAX_AGE_SECONDS;
   const pending=await env.DB.prepare("SELECT COUNT(*) n,COALESCE(SUM(CASE WHEN attempts=0 AND state='waiting' THEN 1 ELSE 0 END),0) fresh FROM newsroom_work WHERE type='analyze' AND id NOT LIKE 'analysis-repair:%' AND state IN ('waiting','leased') AND expires_at>?1").bind(now).first();
   const slots=freshAdmissionSlots({total:Number(pending?.n||0),fresh:Number(pending?.fresh||0),cap});
   for(let i=0;i<slots;i++){
-    const candidate=await env.DB.prepare("SELECT r.id FROM raw_articles r JOIN sources src ON src.id=r.source_id LEFT JOIN (SELECT ss.outlet_name,COUNT(DISTINCT ss.story_id) live_count FROM story_sources ss JOIN stories st ON st.id=ss.story_id WHERE st.status IN ('published','corrected') GROUP BY ss.outlet_name) live ON live.outlet_name=src.name WHERE r.status='new' AND r.fetched_at>=?1 AND COALESCE(r.published_at,r.fetched_at)>=?1-86400 AND src.enabled=1 AND length(trim(COALESCE(r.snippet,'')))>=15 AND NOT EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis:'||r.id) AND NOT EXISTS(SELECT 1 FROM story_sources ss JOIN raw_articles prior ON prior.id=ss.article_id JOIN stories st ON st.id=ss.story_id WHERE prior.cluster_key=r.cluster_key AND st.status IN ('published','corrected')) AND NOT EXISTS(SELECT 1 FROM newsroom_work w JOIN raw_articles wr ON w.id='analysis:'||wr.id WHERE (wr.source_id=r.source_id OR wr.cluster_key=r.cluster_key) AND w.state IN ('waiting','leased')) ORDER BY COALESCE(live.live_count,0) ASC,COALESCE(r.published_at,r.fetched_at) DESC,r.fetched_at DESC LIMIT 1").bind(now-age).first();
+    const candidate=await env.DB.prepare("SELECT r.id FROM raw_articles r JOIN sources src ON src.id=r.source_id LEFT JOIN (SELECT ss.outlet_name,COUNT(DISTINCT ss.story_id) live_count FROM story_sources ss JOIN stories st ON st.id=ss.story_id WHERE st.status IN ('published','corrected') GROUP BY ss.outlet_name) live ON live.outlet_name=src.name WHERE r.status='new' AND r.fetched_at>=?1 AND COALESCE(r.published_at,r.fetched_at)>=?1 AND src.enabled=1 AND length(trim(COALESCE(r.snippet,'')))>=15 AND NOT EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis:'||r.id) AND NOT EXISTS(SELECT 1 FROM story_sources ss JOIN raw_articles prior ON prior.id=ss.article_id JOIN stories st ON st.id=ss.story_id WHERE prior.cluster_key=r.cluster_key AND st.status IN ('published','corrected')) AND NOT EXISTS(SELECT 1 FROM newsroom_work w JOIN raw_articles wr ON w.id='analysis:'||wr.id WHERE (wr.source_id=r.source_id OR wr.cluster_key=r.cluster_key) AND w.state IN ('waiting','leased')) ORDER BY COALESCE(r.published_at,r.fetched_at) DESC,COALESCE(live.live_count,0) ASC,r.fetched_at DESC LIMIT 1").bind(now-age).first();
     if(!candidate)break;
     await enqueue(env,{type:'analyze',articleId:candidate.id});
     await env.DB.prepare("UPDATE raw_articles SET status='queued' WHERE id=?1 AND status='new' AND EXISTS(SELECT 1 FROM newsroom_work w WHERE w.id='analysis:'||raw_articles.id AND w.state IN ('waiting','leased'))").bind(candidate.id).run();
   }
+}
+async function expireStaleNews(env){
+  await env.DB.batch([env.DB.prepare("UPDATE newsroom_work SET state='expired',reason=CASE WHEN attempts>=2 THEN 'news_attempt_limit' ELSE 'stale_news_6h' END,updated_at=unixepoch() WHERE type='analyze' AND id LIKE 'analysis:%' AND state='waiting' AND phase='before_dispatch' AND NOT EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=newsroom_work.id) AND EXISTS(SELECT 1 FROM raw_articles r WHERE r.id=json_extract(newsroom_work.payload_json,'$.articleId') AND (coalesce(r.published_at,r.fetched_at)<unixepoch()-21600 OR newsroom_work.attempts>=2))"),
+  env.DB.prepare("UPDATE raw_articles AS r SET status='ignored' WHERE r.status IN ('new','queued','error') AND coalesce(r.published_at,r.fetched_at)<unixepoch()-21600 AND NOT EXISTS (SELECT 1 FROM story_sources ss WHERE ss.article_id=r.id) AND NOT EXISTS (SELECT 1 FROM newsroom_work w WHERE w.type='analyze' AND json_extract(w.payload_json,'$.articleId')=r.id AND (w.state='leased' OR w.state='uncertain' OR (w.state='waiting' AND (w.id LIKE 'analysis-repair:%' OR w.phase='dispatched' OR EXISTS(SELECT 1 FROM newsroom_checkpoints c WHERE c.work_id=w.id)))))")]);
 }
 async function collectHourly(env){
   const now=nowSec(),cap=Math.max(4,Math.min(16,Number(env.NEWS_FEEDS_PER_HOUR)||12));
@@ -257,6 +262,8 @@ async function handleTick(env,job){
  const time=job.scheduledAt||Date.now(),d=new Date(time),m=d.getUTCMinutes(),h=d.getUTCHours(),day=nptDate(time),phase=newsroomPhase(time);
  if(m===5&&h%6===0){await enqueue(env,{type:'catalog_refresh'});return}
  if(phase.collect){
+   if(!await lock(env,'news-collect:'+Math.floor(time/600000),7200))return;
+   await expireStaleNews(env);
    await collectHourly(env);
    // Reconcile only orphaned work; never reset uncertain external dispatches.
    await env.DB.prepare("UPDATE stories SET status='rejected' WHERE status IN ('draft','review') AND updated_at<?1").bind(nowSec()-86400).run();
@@ -267,10 +274,10 @@ async function handleTick(env,job){
    await pumpWork(env,'poem');
    return
  }
- if(!phase.publish)return;
- await refillNews(env);
- if(!await pumpWork(env,'analyze','analysis:%',true))await pumpWork(env,'analyze');
- for(let i=1;i<MAX_NEWS_PER_TICK;i++)await pumpWork(env,'analyze');
+ if(phase.publish&&await lock(env,'news-dispatch:'+Math.floor(time/600000),7200)){
+   await refillNews(env);
+   if(!await pumpWork(env,'analyze','analysis:%',true))await pumpWork(env,'analyze','analysis:%');
+ }
  // One extra creative slot per tick; no generic drain which could repeatedly consume the same job.
  if(phase.minute===10)await pumpWork(env,'accountability');
  else if(phase.minute===20)await pumpWork(env,'satire');
@@ -296,7 +303,7 @@ async function handleEditorialProbe(env,job){
 async function handleResearchProbe(env,job){const runId=await startRun(env,'research_probe','manual',{});try{const probeEnv=['langsearch','tavily'].includes(job.engine)?{...env,SEARCH_ENGINE_ORDER:job.engine,SEARCH_MAX_ATTEMPTS:'1'}:env;const search=await searchDiscovery(probeEnv,job.query||'नेपाल समसामयिक समाचार',{maxResults:3,sourceLanguage:'ne'});await event(env,runId,'अनुसन्धान','probe','निःशुल्क multi-engine discovery को सीमित probe पूरा भयो।',{searchProvider:search.provider,searchResults:search.results?.length||0,providersTried:search.providers_tried||[]});await finishRun(env,runId,'succeeded');return {search}}catch(e){await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}}
 async function handleReleaseProbe(env,job){
  if(env.RELEASE_PROBES_ENABLED!=='true'||job.release!==RELEASE_PROBE_ID||!RELEASE_PROBE_KINDS.includes(job.kind))return;
- if(!env.__work){await persistWork(env,job);return pumpWork(env)}
+ if(!env.__work){await persistWork(env,job);return pumpWork(env,'release_probe')}
  const runId=await startRun(env,'release_probe_'+job.kind,'release-probe',{release:job.release,kind:job.kind}),operationKey='release-probe:'+job.release+':'+job.kind;
  if(!(await hasQualifiedRoute(env))){await finishRun(env,runId,'skipped',{error:'no qualified route'});throw deferred('no_qualified_route',3600)}
  if(!await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION})){await finishRun(env,runId,'skipped',{error:'already attempted'});return}
