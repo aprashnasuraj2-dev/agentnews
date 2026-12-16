@@ -42,7 +42,7 @@ export function Masthead(){
     <div className={'headtools '+masthead.findTools}><Link className="quiet-button" href={route(lang,'search')}>{tr(ui.search)} ↗</Link><Link className="quiet-button" href={route(lang,'saved')}>{tr(ui.saved)}</Link></div>
     <div className={'headtools right-tools '+masthead.controls}>
      <LanguageSwitcher path={path}/><button className="quiet-button" onClick={()=>update({theme:pref.theme==='dark'?'light':'dark'})} aria-label={tr(t('रङ योजना बदल्नुहोस्','Toggle color theme'))} aria-pressed={pref.theme==='dark'}>{pref.theme==='dark'?'☀':'☾'}</button>
-     <button className="quiet-button" aria-pressed={pref.neDigits} aria-label={tr(t('अङ्कको शैली बदल्नुहोस्','Toggle numeral style'))} onClick={()=>update({neDigits:!pref.neDigits})}>{pref.neDigits?'१२३':'123'}</button>
+     <button className="quiet-button" aria-pressed={pref.neDigits} aria-label={(pref.neDigits?'१२३':'123')+' · '+tr(t('अङ्कको शैली बदल्नुहोस्','Toggle numeral style'))} onClick={()=>update({neDigits:!pref.neDigits})}>{pref.neDigits?'१२३':'123'}</button>
      <Link href={route(lang,'digest')} className="primary">{tr(ui.subscribe)}</Link>
     </div>
    </header>

@@ -73,7 +73,7 @@ export function Home(){
   return <div className={styles.home}>
     <header className={styles.edition}>
       <div className={styles.issue}><span className={styles.kicker}>{tr(t('मुखपृष्ठ','Front page'))}</span><h1>{tr(t('समाचार र विश्लेषण','News and analysis'))}</h1></div>
-      <p>{tr(t('मूल स्रोत · छुट्टै एआई विश्लेषण','Original sources · AI analysis separately labeled'))}</p>
+      <p><span>{tr(t('एआई सम्पादकीय विश्लेषण','Editorial analysis'))}</span> <span aria-hidden="true">·</span> {tr(t('मूल स्रोतसहित','Original sources linked'))}</p>
     </header>
     {!page&&<ResourceView state={state} retry={retry}>{()=>null}</ResourceView>}
     {page&&!edition.hasStories&&<div className="resource-state" role="status">{tr(t('अहिले प्रकाशित समाचार उपलब्ध छैनन्।','No published stories are available yet.'))}</div>}
