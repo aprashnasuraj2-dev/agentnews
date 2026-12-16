@@ -58,7 +58,7 @@ test('Charikot newsroom remains responsive without the hidden table',async({page
   await expect(board.getByText('Gaurishankar Himal',{exact:true})).toHaveCount(0);
   await expect(board.getByText('Dolakha Bhimeshwar',{exact:true})).toHaveCount(0);
   await expect(board.getByText('CHARIKOT · DOLAKHA',{exact:true})).toHaveCount(0);
-  await expect(floor.locator('.charikot-stage')).toHaveAttribute('data-motion','moving');
+  await expect(floor.locator('.charikot-stage')).toHaveAttribute('data-layout','compact');
   await board.getByRole('button',{name:'Creative studio',exact:true}).click();
   await expect(floor).toHaveAttribute('data-mode','illustration');
   await board.getByRole('button',{name:'Debate chamber',exact:true}).click();
