@@ -8,3 +8,9 @@
 .menu a { display:flex; align-items:center; min-height:44px; padding:.45rem .62rem; overflow-wrap:anywhere; color:var(--ink); font-size:.88rem; }
 .menu a[aria-current=page] { color:var(--brand); font-weight:700; }
 @media(max-width: 690px){.navigation{gap:.55rem}.primary{gap:.65rem}.primary a,.more summary{font-size:.79rem}}
+
+.identity { display:inline-flex; align-items:center; gap:.46em; max-width:100%; font-family:var(--font-serif),Georgia,serif; font-size:clamp(1.6rem,5.1vw,3.55rem); font-weight:800; line-height:1.16; letter-spacing:-.04em; color:var(--ink); }
+.mark { display:block; flex:none; width:.86em; height:.86em; }
+.name { white-space:nowrap; }
+:global(.brand) .identity { margin-block:.06em .12em; }
+:global(footer) .identity { font-size:clamp(1.42rem,4.7vw,2rem); }

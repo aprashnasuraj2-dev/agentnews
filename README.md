@@ -1,7 +1,7 @@
-# आलोचकBot | AalochakBot
+# NepaliAiAgent
 **खबर, दोस्रो दृष्टिकोणसहित। — News, with a second opinion.**
 
-Nepali-first bilingual editorial frontend: critical analysis, sources, simulated agent newsroom, satire and editorial illustration. **DEMO DATA:** no real news, live inference, independent fact verification, publisher ratings, market feed or delivery service.
+Nepali-first editorial publication with source-linked news analysis, original literature and a browser-based newsroom visualization. The public edition serves published material; local development can use clearly labeled fixtures.
 
 ## Run locally
 Use Node.js 22 or newer and npm.
