@@ -37,7 +37,7 @@ test('the cached edition survives reload and opens a recorded newsroom story wit
  await page.reload();
  await expect(page.getByRole('heading',{name:story.headline_ne,exact:true})).toBeVisible();
  expect(apiCalls.filter(p=>p==='/api/public/index').length).toBe(before);
- await page.getByRole('link',{name:'Open the newsroom'}).click();
+ await page.goto('/en/arena');
  const record=page.getByRole('region',{name:'Published story record'});
  await expect(record.getByRole('link')).toHaveAttribute('href','/e/'+id.slice(6));
  await expect(page.locator('.charikot-stage')).toHaveCount(0);

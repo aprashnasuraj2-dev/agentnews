@@ -137,7 +137,8 @@ for(const width of [320, 390, 768, 1440]) {
     await expect(main.getByRole('heading',{name:'साहित्य · आजको कविता'})).toBeVisible();
     await expect(page.getByText('दोलखा सेवा सूचना',{exact:true})).toHaveCount(0);
     await expect(main.getByRole('link',{name:headlines[0],exact:true})).toHaveAttribute('href',/\/ne\/story\/read\/?\?id=homepage-story-0$/);
-    await expect(main.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveAttribute('href',/\/ne\/arena\/?$/);
+    await expect(main.locator('#agent-arena')).toBeAttached();
+    await expect(main.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveCount(0);
     await expect(main.getByText(items[0].analysis_ne,{exact:true})).toHaveCount(0);
     const ids=await main.locator('[data-story]').evaluateAll(rows=>rows.map(row=>row.getAttribute('data-story')));
     expect(ids.length).toBe(new Set(ids).size);
@@ -224,46 +225,54 @@ test('the compact mobile cover puts the news before secondary furniture',async({
  await expect(page.locator('main + aside[role="note"]')).toHaveCount(1);
 });
 
-test('homepage previews the Arena with moving desks, local controls and no activity network requests',async({page})=>{
+test('homepage uses the full browser-only agentic newsroom without playback controls or introductory copy',async({page})=>{
   await page.setViewportSize({width:390,height:844});
-  const apiRequests:string[]=[];
-  page.on('request',r=>{const path=new URL(r.url()).pathname;if(path.startsWith('/api/'))apiRequests.push(path)});
+  const apiRequests:string[]=[],arenaRequests:string[]=[];
+  page.on('request',r=>{
+    const path=new URL(r.url()).pathname;
+    if(path.startsWith('/api/'))apiRequests.push(path);
+    try{if(r.frame().url()==='about:srcdoc'&&r.url()!=='about:srcdoc')arenaRequests.push(r.url())}catch{/* Service-worker requests have no frame. */}
+  });
   await page.route('**/api/public/index',r=>r.fulfill({json:{ok:true,items:[]}}));
   await page.goto('/ne/');
-  const arena=page.locator('#agent-arena'),stage=arena.locator('.charikot-stage');
-  // Hydration can replace the placeholder while the static cover adjusts its height.
+  const arena=page.locator('#agent-arena');
+  const iframe=arena.locator('iframe[data-arena-frame="local"]');
+  const frame=page.frameLocator('#agent-arena iframe');
   await expect(async()=>{
     await page.evaluate(()=>document.querySelector('#agent-arena [data-arena-preview]')?.scrollIntoView({block:'center',behavior:'instant'}));
-    await expect(arena.locator('canvas')).toBeVisible({timeout:1000});
+    await expect(frame.locator('#arenaCanvas')).toBeVisible({timeout:1000});
   }).toPass({timeout:12000});
-  await expect(stage).toHaveAttribute('data-motion','moving');
-  const initial=await arena.locator('.charikot-floor').getAttribute('data-step');
-  await expect(arena.locator('.charikot-floor')).not.toHaveAttribute('data-step',initial!);
-  await arena.getByRole('button',{name:'दृश्य रोक्नुहोस्'}).click();
-  await expect(stage).toHaveAttribute('data-motion','paused');
-  await arena.getByRole('button',{name:'दृश्य चलाउनुहोस्'}).click();
-  await expect(stage).toHaveAttribute('data-motion','moving');
-  const creative=arena.locator('.charikot-tabs button').nth(1);
-  await creative.click();
-  await expect(creative).toHaveAttribute('aria-pressed','true');
-  await expect(arena.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveAttribute('href',/\/ne\/arena\/?$/);
-  await expect(arena.locator('.charikot-task,.charikot-roster,.charikot-schedule')).toHaveCount(0);
+  await expect(iframe).toHaveAttribute('sandbox','allow-scripts');
+  await expect(frame.locator('#newsroom')).toHaveAttribute('data-motion','moving',{timeout:12000});
+  await expect(arena.getByText('खबर बन्ने क्रम',{exact:true})).toHaveCount(0);
+  await expect(arena.getByRole('link',{name:'समाचारकक्ष खोल्नुहोस्'})).toHaveCount(0);
+  await expect(frame.locator('#play,#step,#motion')).toHaveCount(0);
+  await expect(frame.getByText('Gemini 2.5 Flash',{exact:true}).first()).toBeVisible();
+  const initial=await frame.locator('#stageChip').textContent();
+  await expect(frame.locator('#stageChip')).not.toHaveText(initial!,{timeout:12000});
+  await frame.getByRole('tab',{name:/साहित्य र सिर्जना/}).click();
+  await expect(frame.locator('#tab-literature')).toHaveAttribute('aria-selected','true');
+  await frame.getByRole('tab',{name:/बहस कक्ष/}).click();
+  await expect(frame.locator('#tab-debate')).toHaveAttribute('aria-selected','true');
+  await expect(frame.locator('#arenaCanvas')).toBeVisible();
+  expect(await frame.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await page.evaluate(()=>window.scrollTo({top:document.body.scrollHeight,behavior:'instant'}));
-  await expect(stage).toHaveAttribute('data-motion','paused');
+  await expect(frame.locator('#newsroom')).toHaveAttribute('data-motion','paused',{timeout:12000});
+  expect(arenaRequests).toEqual([]);
   expect(apiRequests.filter(path=>path.includes('activity')||path.includes('agents')||path.includes('story/'))).toEqual([]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 
-test('homepage Arena stays still for reduced motion',async({page})=>{
+test('homepage Agent Arena respects reduced motion without showing playback controls',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('/en/');
-  const arena=page.locator('#agent-arena');
-  // Hydration can replace the placeholder while the static cover adjusts its height.
+  const frame=page.frameLocator('#agent-arena iframe');
   await expect(async()=>{
     await page.evaluate(()=>document.querySelector('#agent-arena [data-arena-preview]')?.scrollIntoView({block:'center',behavior:'instant'}));
-    await expect(arena.locator('canvas')).toBeVisible({timeout:1000});
+    await expect(frame.locator('#arenaCanvas')).toBeVisible({timeout:1000});
   }).toPass({timeout:12000});
-  await expect(arena.locator('.charikot-stage')).toHaveAttribute('data-motion','paused');
-  await expect(arena.getByRole('button',{name:'Pause motion'})).toHaveCount(0);
-  await expect(arena.getByText('A workflow preview, not live activity.')).toBeVisible();
+  await expect(frame.locator('#newsroom')).toHaveAttribute('data-motion','paused');
+  await expect(frame.locator('#play,#step,#motion')).toHaveCount(0);
+  await expect(frame.locator('#stageChip')).toHaveText('01 / 06');
+  await expect(frame.getByText('दृश्य सिमुलेशन',{exact:true})).toBeVisible();
 });
