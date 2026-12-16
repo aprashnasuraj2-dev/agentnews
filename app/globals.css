@@ -110,3 +110,9 @@
 @media(prefers-reduced-motion:reduce){.charikot-floor *{animation:none!important;transition:none!important}}
 
 .charikot-landmarks{display:flex;justify-content:space-between;gap:8px;padding:6px 12px;align-items:center;background:#253b40;color:#e7d4b7;font-size:.68rem;line-height:1.35;border-bottom:1px solid #4b6264}.charikot-landmarks span:last-child{text-align:right}
+
+.arena-preview-caption{display:flex;align-items:center;justify-content:space-between;gap:.35rem .5rem;flex-wrap:wrap;padding:.28rem .65rem;background:#183036;border-top:1px solid #4b6665}
+.arena-preview-caption p{margin:0;color:#f4e2c4;font-size:.84rem}
+.arena-preview-caption p span{color:#f0ba68}
+.arena-preview-caption button{min-height:44px;font-size:.74rem}
+@media(prefers-reduced-motion:reduce){.arena-preview-caption button{display:none}}

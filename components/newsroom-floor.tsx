@@ -8,7 +8,7 @@ export function recordedEdges(events:JournalEvent[]){const last=new Map<string,J
 const deskIds=['news','creative','court'] as const;
 type Mode='illustration'|'recorded';
 const emptyEvents:readonly RecordedEvent[]=[];
-export function NewsroomFloor({ne,courtOnly=false,events=emptyEvents,mini=false}:{ne:boolean;headline?:string;courtOnly?:boolean;events?:readonly RecordedEvent[];traceHeadline?:string;traceTime?:number;mini?:boolean}){
+export function NewsroomFloor({ne,courtOnly=false,events=emptyEvents,mini=false,preview=false}:{ne:boolean;headline?:string;courtOnly?:boolean;events?:readonly RecordedEvent[];traceHeadline?:string;traceTime?:number;mini?:boolean;preview?:boolean}){
  const lang=ne?'ne':'en',defaultRoom=courtOnly?'court':'news';
  const [room,setRoom]=useState<RoomId>(defaultRoom),[mode,setMode]=useState<Mode>('illustration'),[playing,setPlaying]=useState(true),[selected,setSelected]=useState<RoleId|null>(null),[revision,setRevision]=useState(0);
  const [view,setView]=useState(()=>sceneFrame(defaultRoom,0)),[reducedMotion,setReducedMotion]=useState(false),[canvasFailed,setCanvasFailed]=useState(false);
@@ -41,14 +41,18 @@ export function NewsroomFloor({ne,courtOnly=false,events=emptyEvents,mini=false}
   return()=>{disposed=true;cancelAnimationFrame(initial);if(raf)cancelAnimationFrame(raf);observer.disconnect();ro.disconnect();media.removeEventListener('change',onMedia);document.removeEventListener('visibilitychange',onVisibility)}
  },[room,lang,playing,revision,replay,selected]);
  return <div className={'news-floor local-floor charikot-floor'+(mini?' charikot-mini':'')} data-network="none" data-step={view.key} data-mode={actualMode?'recorded':'illustration'}>
-  <div className="charikot-room-header">
+  {!preview&&<div className="charikot-room-header">
    <div><strong>{rooms[room].name[lang]}</strong></div>
    <span className={'charikot-mode '+(actualMode?'recorded':'')}>{actualMode?(ne?'अभिलेखित पुनःप्रदर्शन':'Recorded replay'):(ne?'सांकेतिक कार्यप्रवाह':'Illustrative workflow')}</span>
-  </div>
+  </div>}
   {!courtOnly&&<div className="charikot-tabs" role="group" aria-label={ne?'समाचारकक्ष छनोट':'Choose newsroom desk'}>{deskIds.map(id=><button type="button" key={id} aria-pressed={room===id} onClick={()=>reset(id,'illustration')}>{rooms[id].name[lang]}</button>)}</div>}
   <div ref={stage} className="charikot-stage" data-motion="paused">
     <canvas ref={canvas} width={1000} height={620} className="charikot-canvas" role="img" aria-label={ne?'गौरीशंकर हिमाल र दोलखा भीमेश्वरको सांकेतिक दृश्यसँगै नेपाली पहिरनमा सम्पादकीय एजेन्टहरू कार्यरत देखाइएको समाचारकक्ष।':'Illustrated Charikot newsroom with a Gaurishankar Himalayan panorama, Dolakha Bhimeshwar courtyard and agents in traditional Nepali headwear.'}/>
     {canvasFailed&&<div className="charikot-canvas-fallback">{ne?'दृश्य उपलब्ध छैन।':'The visual is unavailable.'}</div>}
   </div>
+  {preview&&<div className="arena-preview-caption">
+   <p><span aria-hidden="true">{view.phase==='transfer'?'↝':'◆'}</span> {view.phase==='transfer'&&view.from&&<>{profiles[view.from].name[lang]} <span aria-hidden="true">→</span> </>}<strong>{profiles[view.to].name[lang]}</strong></p>
+   {!reducedMotion&&<button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?(ne?'दृश्य रोक्नुहोस्':'Pause motion'):(ne?'दृश्य चलाउनुहोस्':'Play motion')}</button>}
+  </div>}
  </div>
 }
