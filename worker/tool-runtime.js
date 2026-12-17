@@ -30,7 +30,8 @@ function normalizeTools(tools){
 }
 export async function runAgent(env,{messages,tools=[],limits:rawLimits={},temperature=.2,maxTokens=1200,purpose='agent',validate,jsonSchema}={}){
   const budget=new ExecutionBudget(rawLimits),approved=normalizeTools(tools),byName=new Map(approved.map(t=>[t.name,t])),conversation=structuredClone(messages),seenCalls=new Set(),deadline=AbortSignal.timeout(budget.limits.timeoutMs);
-  const publicEditorial=editorialPurpose(purpose);
+  // Do not rewrite verse after generation: a lexical substitution can break काफिया or रदीफ.
+  const publicEditorial=purpose!=='poem'&&editorialPurpose(purpose);
   if(publicEditorial){const sys=conversation.find(m=>m.role==='system');if(sys)sys.content=String(sys.content||'')+'\n\n'+NEPALI_EDITORIAL_POLICY;else conversation.unshift({role:'system',content:NEPALI_EDITORIAL_POLICY})}
   const admission=publicEditorial?(raw)=>{const repaired=assertPublicNepali(repairPublicNepali(parseJsonObject(raw)));if(validate)validate(JSON.stringify(repaired))}:validate;
   for(;;){
