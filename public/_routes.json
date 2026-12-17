@@ -1,6 +1,8 @@
 {
   "version": 1,
   "include": [
+    "/research",
+    "/research/*",
     "/api/*",
     "/sitemap.xml",
     "/ne/story/read",
