@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS research_pilot_runs(
+ id TEXT PRIMARY KEY,started_at INTEGER NOT NULL,deadline INTEGER NOT NULL,
+ source_json TEXT NOT NULL,phase INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,
+ used INTEGER NOT NULL DEFAULT 0,due_at INTEGER NOT NULL,lease_until INTEGER NOT NULL DEFAULT 0,
+ lease TEXT,status TEXT NOT NULL DEFAULT 'working',last_error TEXT,paper_md TEXT,artifacts_json TEXT NOT NULL DEFAULT '[]'
+);
