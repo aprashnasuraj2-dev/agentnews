@@ -67,3 +67,23 @@ export function assertPublicNepali(value){
  visit(repaired);return repaired;
 }
 export const editorialPurpose=p=>['analysis','poem','abstract_article','satire','prediction','debate','illustration','cartoon'].includes(p)||p.startsWith('court:');
+
+const newsroomOutletAliases=['अनलाइनखबर','अनलाइन खबर','खबरहब','नेपालप्रेस','उज्यालो','उकेरा'];
+const escapeCredit=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+export function stripHeadlinePublisherCredit(value,outlets=[]){
+ if(typeof value!=='string')return value;
+ const input=value.normalize('NFC').trim();
+ const labels=[...new Set([...outlets,...newsroomOutletAliases].filter(x=>typeof x==='string'&&x.trim()&&x.length<=100).map(x=>x.trim().normalize('NFC')))].sort((a,b)=>b.length-a.length);
+ const known=labels.map(escapeCredit).join('|');
+ const stripNamed=new RegExp('^(?:'+known+')\\s*(?:(?:का|को)\\s*अनुसार|(?:को\\s*)?(?:समाचार|रिपोर्ट|प्रतिवेदन)\\s*(?:अनुसार|मुताबिक))\\s*[,，:：]?\\s*','iu');
+ const stripExplicit=/^([^,:।!?]{1,85}?)\s*(?:ले\s+(?:रिपोर्ट|समाचार|रिपोर्टिङ)\s+(?:गरेको|गरेअनुसार|प्रकाशित गरेको|जनाए)\s*(?:अनुसार|मुताबिक)?|(?:को\s+)?(?:समाचार|रिपोर्ट)\s*(?:अनुसार|मुताबिक))\s*[,，:：]?\s*/u;
+ let clean=input.replace(stripNamed,'');
+ if(clean===input){
+  const explicit=input.match(stripExplicit);
+  // A study, a report by an official body, or a speaker can be material to the claim.
+  if(explicit&&!/अध्ययन|अनुसन्धान|प्रहरी|मन्त्रालय|आयोग|समिति|सङ्गठन|संगठन|अदालत|सरकार|विभाग|सङ्घ|संघ|प्रतिनिधि/u.test(explicit[1]))clean=input.slice(explicit[0].length);
+ }
+ const suffix=new RegExp('\\s*(?:[।:：,，–—-]|\\()\\s*(?:स्रोत\\s*[:：]\\s*)?(?:'+known+')\\s*(?:(?:का|को)\\s*अनुसार)?\\s*\\)?$','iu');
+ clean=clean.replace(suffix,'').replace(/^\s*[,，:：]+\s*/u,'').trim();
+ return /[\u0904-\u0939]/u.test(clean)?clean:input;
+}
