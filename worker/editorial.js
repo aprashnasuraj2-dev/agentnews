@@ -227,10 +227,14 @@ export async function analyzeArticle(env,article,source,evidenceOverride,options
 }
 export async function createPoem(env,stories,date,recent=[]){
  const inspiration=stories.slice(0,8).map(s=>({headline:String(s.headline_ne||'').slice(0,180),category:s.category}));
- const history=recent.slice(0,3).map(p=>({title_ne:String(p.title_ne||'').slice(0,160),lines_ne:(p.lines_ne??[]).filter(l=>typeof l==='string').slice(0,40).map(l=>l.slice(0,240))}));
+ const history=recent.slice(0,3).map(p=>{
+  const lines=(p.lines_ne??[]).filter(l=>typeof l==='string');
+  const selected=lines.length>14?[...lines.slice(0,7),...lines.slice(-7)]:lines;
+  return {title_ne:String(p.title_ne||'').slice(0,160),lines_ne:selected.map(l=>l.slice(0,120))};
+ });
  const messages=[{role:'system',content:stylePrompt(['kavi'])+'\n'+POET_CRAFT+'\nरूपअनुसार limits: free_verse ४–२८, ghazal १०–२४ सम, satire ४–१६, meditation १६–४० हरफ। lines_ne मा प्रति वस्तु एउटा हरफ। theme र mood तोकिएका विकल्पबाट। उत्तर JSON मात्र।'},{role:'user',content:JSON.stringify({publication_date:date,related_editorial_themes:inspiration,recent_poems_for_avoidance:history})}];
- const validate=raw=>validatePoem(parseJsonObject(raw),history);
- const r=await runAgent(env,{messages,temperature:.55,maxTokens:3800,purpose:'poem',jsonSchema:poemContract(),validate,limits:{maxModelCalls:1,maxToolCalls:0,maxTotalCalls:1,maxSteps:1,maxContextBytes:64_000,maxOutputChars:16_000,timeoutMs:240000}});
+ const validate=raw=>validatePoem(parseJsonObject(raw),recent);
+ const r=await runAgent(env,{messages,temperature:.55,maxTokens:3200,purpose:'poem',jsonSchema:poemContract(),validate,limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:32_000,maxOutputChars:16_000,timeoutMs:240000}});
  return {...validate(r.text),_route:r.route,_receipt:r.receipt};
 }
 export async function createSatire(env,story){
