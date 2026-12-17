@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync,type SQLInputValue} from 'node:sqlite';
 import test from 'node:test';
 // @ts-expect-error Worker JavaScript modules have no .d.ts.
-import {abstractSlotsForTick,abstractTheme,publishEditorAbstract,repeatedAbstract,validateAbstract} from '../worker/abstract-articles.js';
+import {abstractSlotsForTick,abstractTheme,abstractMemory,publishEditorAbstract,repeatedAbstract,validateAbstract,validateAgentAbstract} from '../worker/abstract-articles.js';
 // @ts-expect-error Worker JavaScript modules have no .d.ts.
 import {workSpec,dayNpt} from '../worker/durable-work.js';
 // @ts-expect-error Worker JavaScript modules have no .d.ts.
@@ -11,11 +11,16 @@ import {publicProjection} from '../worker/public-projection.js';
 // @ts-expect-error Pages adapter intentionally shares JavaScript.
 import {onRequest} from '../functions/api/public/[[path]].js';
 
+// @ts-expect-error Worker JavaScript modules have no .d.ts.
+import {purposeRouteAllowed} from '../worker/providers.js';
+
 test('abstract scheduling shares existing Cron and uses two stable same-day slots',()=>{
  const start=Date.parse('2026-12-17T01:40:00Z'),later=Date.parse('2026-12-17T12:40:00Z');
  assert.deepEqual(abstractSlotsForTick(start),[{type:'abstract_article',date:'2026-12-17',slot:1}]);
  assert.deepEqual(abstractSlotsForTick(later).map((x:{slot:number})=>x.slot),[1,2]);
  assert.deepEqual(abstractSlotsForTick(later+60_000),[]);
+ assert.deepEqual(abstractSlotsForTick(Date.parse('2026-12-17T15:10:00Z')).map((x:{slot:number})=>x.slot),[1,2]);
+ assert.deepEqual(abstractSlotsForTick(Date.parse('2026-12-17T16:10:00Z')).map((x:{slot:number})=>x.slot),[1,2]);
  assert.deepEqual(abstractSlotsForTick(start-86_400_000),[]);
  const first=workSpec({type:'abstract_article',date:'2026-12-17',slot:1},start/1000);
  const last=workSpec({type:'abstract_article',date:'2026-12-17',slot:2},later/1000);
@@ -35,6 +40,28 @@ test('abstract quality gate rejects short, recycled or markup-shaped articles',(
  assert.throws(()=>validateAbstract({...article,title_ne:'<b>नेपाली परीक्षण शीर्षक</b>'}),/TITLE/);
  assert.ok(repeatedAbstract({...article,title_ne:'एउटै लेखको अर्को शीर्षक'},[{title_ne:article.title_ne,paragraphs_json:JSON.stringify(article.paragraphs_ne)}]));
  assert.equal(repeatedAbstract(article,[]),false);
+});
+test('bounded editorial memory reuses durable arguments and maps errors without exposing raw responses',()=>{
+ const memory=abstractMemory(Array.from({length:10},(_,i)=>({title_ne:'शीर्षक '+i,theme_ne:'सेवा',dek_ne:'तर्क '.repeat(200),paragraphs_json:'private body'})),"inference_retry: Expected JSON at position 3");
+ assert.equal(memory.recent_essays[0].title_ne,'शीर्षक 0');
+ assert.ok(memory.recent_essays.length<=8);
+ const bulky={title_ne:'अ'.repeat(150),theme_ne:'भ'.repeat(90),dek_ne:'ग'.repeat(220)};
+ const capped=abstractMemory(Array(8).fill(bulky),null);
+ assert.ok(capped.recent_essays.length>0&&capped.recent_essays.length<8);
+ assert.ok(Buffer.byteLength(JSON.stringify(capped.recent_essays))<=6000);
+ assert.ok(memory.recent_essays.every((x:{argument_ne:string})=>x.argument_ne.length<=220));
+ assert.match(memory.revision_note_ne,/JSON/);
+ assert.doesNotMatch(JSON.stringify(memory),/private body|Expected JSON/);
+ assert.equal(abstractMemory([], 'provider_http_503').revision_note_ne,null);
+});
+test('agent rejects unlabeled vignettes and paraphrase-like copies; route block is exact',()=>{
+ assert.throws(()=>validateAgentAbstract(validateAbstract(article)),/EXAMPLE_LABEL/);
+ const labeled={...article,paragraphs_ne:['मानौँ, '+article.paragraphs_ne[0],...article.paragraphs_ne.slice(1)]};
+ assert.throws(()=>validateAgentAbstract(validateAbstract(labeled)),/REPETITIVE/);
+ const solar={platform:'kilo',model_id:'upstage/solar-mini-4-5-free'};
+ assert.equal(purposeRouteAllowed('abstract_article',solar),false);
+ assert.equal(purposeRouteAllowed('poem',solar),true);
+ assert.equal(purposeRouteAllowed('abstract_article',{...solar,model_id:'another-free-model'}),true);
 });
 test('manual publication does not call inference, caps slots, masks provenance and snapshots are consistent',async()=>{
  const db=new DatabaseSync(':memory:'),kv=new Map<string,string>();

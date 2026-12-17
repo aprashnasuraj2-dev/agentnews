@@ -5,7 +5,7 @@ import {parseJsonObject} from './providers.js';
 import {compileTaskPlan} from './task-plan.js';
 import {claimInvocation,completeInvocation,markInvocationUnknown,sealExecutionReceipt} from './receipts.js';
 
-const VERSION='nepaliaiagent-abstract/1.0.0',FIRST_AUTOMATED_DATE='2026-12-17',NPT_MS=20_700_000;
+const VERSION='nepaliaiagent-abstract/1.1.0',FIRST_AUTOMATED_DATE='2026-12-17',NPT_MS=20_700_000;
 const PUBLIC_LIST='public:abstract-articles:v1';
 const PROVIDERS=new Set(['nvidia','groq','google','openrouter','gemini','cerebras','cloudflare','kilo','openai','anthropic']);
 export const ABSTRACT_ID=/^abstract_\d{8}_[12]$/u;
@@ -18,10 +18,12 @@ const roles={agent:'NepaliAiAgent लेखन एजेन्ट',editorial:'Ne
 // Same existing Cron :40 UTC (= :25 NPT). Do not run on every visitor or every Cron tick.
 // Two scheduled starts and a bounded number of catch-up opportunities on the same calendar day.
 const laneHours=new Set([7,8,10,14,18,19,21,23]);
+const catchupHours=new Set([7,8,18,19,20,21,22,23]);
 export function abstractSlotsForTick(ms){
  if(!Number.isFinite(ms))return [];
  const local=new Date(ms+NPT_MS),hour=local.getUTCHours();
- if(local.getUTCMinutes()!==25||!laneHours.has(hour))return [];
+ const minute=local.getUTCMinutes();
+ if(!((minute===25&&laneHours.has(hour))||(minute===55&&catchupHours.has(hour))))return [];
  const date=local.toISOString().slice(0,10);
  if(date<FIRST_AUTOMATED_DATE)return [];
  return (hour>=18?[1,2]:[1]).map(slot=>({type:'abstract_article',date,slot}));
@@ -86,12 +88,50 @@ export function repeatedAbstract(essay,earlier){
   return common>=30&&common/Math.min(own.size,prior.size)>.38;
  });
 }
+// Keep decisions and editorial feedback in D1, not in a growing conversation.
+export function abstractMemory(recent,reason){
+ const review=String(reason||'');
+ const revise=/ABSTRACT_(PARAGRAPH_COUNT|PARAGRAPH_DEPTH|REPETITIVE|EXAMPLE_LABEL|RECENT_ESSAY_DUPLICATE)/.test(review)
+  ?'अघिल्लो मस्यौदा स्वीकृत भएन। दृश्य, कारण, प्रतितर्क र परीक्षणले अलग काम गरून्; एउटै विचार अर्को शब्दमा नदोहोर्‍याउनुहोस्।'
+  :/JSON|truncated_model_output|OUTPUT_LIMIT/i.test(review)
+   ?'अघिल्लो उत्तर अधुरो वा पढ्न नमिल्ने थियो। अनुच्छेद पूरा गरेर एक मात्र वैध JSON object बन्द गर्नुहोस्।'
+   :null;
+ const recent_essays=[],encoder=new TextEncoder();
+ // Leave room in the 18 KB prompt for the shared Nepali policy and fixed task brief.
+ for(const row of recent.slice(0,8)){
+  const entry={title_ne:String(row.title_ne||'').slice(0,150),theme_ne:String(row.theme_ne||'').slice(0,90),argument_ne:String(row.dek_ne||'').slice(0,220)};
+  if(encoder.encode(JSON.stringify([...recent_essays,entry])).byteLength>6000)break;
+  recent_essays.push(entry);
+ }
+ return {recent_essays,revision_note_ne:revise};
+}
+export function validateAgentAbstract(essay){
+ // Reject unlabeled opening vignettes and internal line recycling, not just exact duplicates.
+ if(!/^(?:मानौँ|मानौं|कल्पना गरौँ|कल्पना गरौं|कल्पना गर्नुहोस्)(?:[ ,।:]|$)/u.test(essay.paragraphs_ne[0]))throw new Error('ABSTRACT_EXAMPLE_LABEL');
+ const sets=essay.paragraphs_ne.map(p=>phrases([p]));
+ for(let i=0;i<sets.length;i++)for(let j=0;j<i;j++){
+  let common=0;for(const phrase of sets[i])if(sets[j].has(phrase))common++;
+  if(common>=8&&common/Math.min(sets[i].size,sets[j].size)>.32)throw new Error('ABSTRACT_REPETITIVE');
+ }
+ const final=essay.paragraphs_ne.at(-1),question=essay.question_ne;
+ if(final.endsWith(question)){
+  const remainder=final.slice(0,-question.length).trim();
+  if(wordCount(remainder)<15)throw new Error('ABSTRACT_PARAGRAPH_DEPTH');
+  return {...essay,paragraphs_ne:[...essay.paragraphs_ne.slice(0,-1),remainder]};
+ }
+ return essay;
+}
 async function draftEssay(env,date,slot){
  const theme=abstractTheme(date,slot),perspective=slot===1?'सार्वजनिक अभ्यासको अनुसन्धानकर्ता: कसले निर्णय गर्छ र कसले लागत बेहोर्छ, छुट्याउनुहोस्।':'अनुमानलाई चुनौती दिने आलोचक: परिचित समाधान कसरी उल्टो नतिजा दिन सक्छ, परीक्षण गर्नुहोस्।';
- const recent=(await env.DB.prepare("SELECT title_ne,paragraphs_json FROM abstract_articles ORDER BY published_date DESC,slot DESC LIMIT 8").all()).results;
+ const [history,work]=await Promise.all([
+  env.DB.prepare("SELECT title_ne,theme_ne,dek_ne,paragraphs_json FROM abstract_articles WHERE published_date<=?1 ORDER BY published_date DESC,slot DESC LIMIT 8").bind(date).all(),
+  env.DB.prepare("SELECT reason FROM newsroom_work WHERE id=?1").bind(env.__work.id).first()
+ ]);
+ const recent=history.results,memory=abstractMemory(recent,work?.reason);
  const messages=[{role:'system',content:`तपाईं NepaliAiAgent का विचार–लेखक हुनुहुन्छ। ‘विचार–प्रयोग’ समाचार होइन: परिचित नेपाली जीवनबाट एउटा साँघुरो, अनपेक्षित प्रश्न छान्नुहोस् र आफ्नो मौलिक तर्क जाँच्नुहोस्। कुनै वास्तविक पछिल्लो घटना, व्यक्ति, संस्था, तथ्याङ्क, अनुसन्धान नतिजा, उद्धरण वा स्रोत नघड्नुहोस्। काल्पनिक उदाहरणलाई ‘मानौँ’ वा ‘कल्पना गरौँ’ भनेर स्पष्ट छुट्याउनुहोस्। अप्रमाणित तथ्यको सट्टा सम्भावित व्याख्या र परीक्षणयोग्य अनुमान दिनुहोस्। गरेका दाबी, आफ्नो अनुमान र विकल्प छुट्टाछुट्टै चिनिने गरी लेख्नुहोस्।
-स्पष्ट सम्पादकीय संरचना: (१) एउटा ठोस दृश्य र त्यसबाट निस्केको प्रश्न, (२–४) मूल मान्यता र कम्तीमा दुई फरक व्याख्या, (५–६) बलियो प्रतितर्क र त्यसले आफ्नो विचार परिवर्तन गर्ने सर्त, (७–१०) पाठक वा संस्थाले गर्न सक्ने सानो, उल्ट्याउन मिल्ने परीक्षण र त्यसको कस्तो परिणामले कुन पक्षलाई बल दिन्छ। सारांश दोहोर्‍याएर आवश्यक लम्बाइ नपुर्‍याउनुहोस्। स्वाभाविक, शिष्ट नेपाली, सक्रिय वाक्य, फरक लय; पाठकलाई नैतिक उपदेश नदिनुहोस्। दिनका दुवै लेखको स्वर र विषय भिन्न हुनुपर्छ। शीर्षक एउटा पूरा विचार होस्; आशय अस्पष्ट वा क्लिकबेट नहोस्। ४५०–६५० नेपाली शब्द, सातदेखि दश पूर्ण अनुच्छेद। हरेक अनुच्छेद अलग string; markdown, URL र उपशीर्षक नलेख्नुहोस्। question_ne मा लेखअन्त्यको एक विशिष्ट प्रश्न राख्नुहोस्। JSON मात्र: title_ne, dek_ne, theme_ne, paragraphs_ne, question_ne।`},{role:'user',content:JSON.stringify({date,slot,theme,perspective,recent_titles_to_avoid:recent.map(v=>v.title_ne)})}];
- const validate=raw=>{const essay=validateAbstract(parseJsonObject(raw));if(repeatedAbstract(essay,recent))throw new Error('ABSTRACT_RECENT_ESSAY_DUPLICATE');return essay};
+पहिलो अनुच्छेद ‘मानौँ’ वा ‘कल्पना गरौँ’ बाट सुरु गर्नुहोस्। अभिलेखमा देखाइएको शीर्षक मात्र होइन, त्यसको तर्क र उदाहरण पनि नदोहोर्‍याउनुहोस्। प्रश्न उही भए नयाँ कोण छान्नुहोस्।
+स्पष्ट सम्पादकीय संरचना: (१) एउटा ठोस दृश्य र त्यसबाट निस्केको प्रश्न, (२–४) मूल मान्यता र कम्तीमा दुई फरक व्याख्या, (५–६) बलियो प्रतितर्क र त्यसले आफ्नो विचार परिवर्तन गर्ने सर्त, (७–१०) पाठक वा संस्थाले गर्न सक्ने सानो, उल्ट्याउन मिल्ने परीक्षण र त्यसको कस्तो परिणामले कुन पक्षलाई बल दिन्छ। हरेक अनुच्छेदले अघिल्लोमा नभएको काम गर्नुपर्छ। प्रतितर्कले साँच्चै मूल दाबीलाई चुनौती देओस्। परीक्षणमा कसले के नाप्छ, केसँग तुलना गर्छ र कुन नतिजाले निष्कर्ष बदल्छ भन्नुहोस्। सारांश दोहोर्‍याएर आवश्यक लम्बाइ नपुर्‍याउनुहोस्। स्वाभाविक, शिष्ट नेपाली, सक्रिय वाक्य, फरक लय; पाठकलाई नैतिक उपदेश नदिनुहोस्। दिनका दुवै लेखको स्वर र विषय भिन्न हुनुपर्छ। शीर्षक एउटा पूरा विचार होस्; आशय अस्पष्ट वा क्लिकबेट नहोस्। ४००–५५० नेपाली शब्द, सातदेखि नौ पूर्ण अनुच्छेद। हरेक अनुच्छेद अलग string; markdown, URL र उपशीर्षक नलेख्नुहोस्। अन्तिम प्रश्न question_ne मा मात्र राख्नुहोस्, अनुच्छेदमा दोहोर्‍याउनु हुँदैन। छाप्नुअघि वाक्य ठूलो स्वरमा पढेजस्तो गरी जाँच्नुहोस्: अनुवादको गन्ध, अपूरो क्रिया र बनावटी संवाद काट्नुहोस्। JSON मात्र: title_ne, dek_ne, theme_ne, paragraphs_ne, question_ne।`},{role:'user',content:JSON.stringify({date,slot,theme,perspective,editorial_memory:memory})}];
+ const validate=raw=>{const essay=validateAgentAbstract(validateAbstract(parseJsonObject(raw)));if(repeatedAbstract(essay,recent))throw new Error('ABSTRACT_RECENT_ESSAY_DUPLICATE');return essay};
  const r=await runAgent({...env,MAX_ROUTE_ATTEMPTS:'1'},{messages,tools:[],temperature:.48,maxTokens:6300,purpose:'abstract_article',jsonSchema:contract,validate,limits:{maxModelCalls:1,maxToolCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:18_000,maxOutputChars:16_000,timeoutMs:180_000}});
  return {essay:validate(r.text),route:{provider:r.route.provider,model:r.route.model},execution:r.receipt};
 }
