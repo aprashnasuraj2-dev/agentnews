@@ -174,6 +174,35 @@ async function handleAnalyze(env,job){
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});if(publishable){await env.DB.prepare("UPDATE stories SET status='published',published_at=?2 WHERE id=?1").bind(id,published).run();await enqueue(env,{type:'story_snapshot',id})}
   }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});if(e?.code!=='NEWSROOM_DEFER')await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
 }
+// Privileged queue only. No public route, poem row, story event or public snapshot.
+// One fence per test ID; the private result expires automatically.
+async function handlePoemPreview(env,job){
+ const id=job.id;
+ if(typeof id!=='string'||!/^poem-test-[a-f0-9]{32}$/u.test(id))return;
+ const date=nptDate(),key='private:poetry-preview:'+id;
+ const runId=await startRun(env,'poem_preview','queue',{date,id});
+ if(!await claimInvocation(env,{operationKey:key,runId,version:AGENT_VERSION})){
+  await finishRun(env,runId,'skipped',{error:'preview already attempted'});return;
+ }
+ const options={expirationTtl:86400};
+ try{
+  const x=await draftDailyPoem({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:[]},date,true);
+  await env.PUBLIC_CACHE.put(key,JSON.stringify({date,title_ne:x.title_ne,form:x.form,lines_ne:x.lines_ne,poet_note_ne:x.poet_note_ne,provider:x._route.provider,model:x._route.model,model_calls:x._receipt.modelCalls}),options);
+  await completeInvocation(env,key);
+  await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:1});
+ }catch(e){
+  await markInvocationUnknown(env,key).catch(()=>{});
+  const error=String(e?.message||e).slice(0,240);
+  if(!await env.PUBLIC_CACHE.get(key))await env.PUBLIC_CACHE.put(key,JSON.stringify({date,error}),options);
+  await finishRun(env,runId,'failed',{error});
+ }
+}
+async function draftDailyPoem(env,date,includeToday=false,stories){
+ const source=stories??(await env.DB.prepare("SELECT id,headline_ne,category,impact_ne FROM stories WHERE status IN ('published','corrected') ORDER BY published_at DESC LIMIT 12").all()).results;
+ const op=includeToday?'<=':'<';
+ const prior=(await env.DB.prepare("SELECT title_ne,lines_json FROM poems WHERE published_date"+op+"?1 AND status='published' AND is_demo=0 ORDER BY published_date DESC LIMIT 3").bind(date).all()).results.map(p=>{try{const lines=JSON.parse(p.lines_json);return {title_ne:p.title_ne,lines_ne:Array.isArray(lines)?lines:[]}}catch{return {title_ne:p.title_ne,lines_ne:[]}}});
+ return createPoem(env,source,date,prior);
+}
 async function handlePoem(env,job){
   const date=job.date||nptDate(),key='poem:'+date;if(!(await lock(env,key,900))){if(env.__work)throw deferred('poem_lock_busy',900);return;}
   const runId=await startRun(env,'poem','queue',{date});let operationKey=null;
@@ -185,8 +214,7 @@ async function handlePoem(env,job){
     const stories=(await env.DB.prepare("SELECT id,headline_ne,category,impact_ne FROM stories WHERE status IN ('published','corrected') ORDER BY published_at DESC LIMIT 12").all()).results;
     // On quiet days the poet can choose an independent literary theme.
     await event(env,runId,'कवि','inspire','दिनका व्यापक मानवीय विषयबाट सीमित एक-call कविता सिर्जना हुँदैछ।',{storyCount:stories.length,plan:POEM_PLAN.schema});
-    const prior=(await env.DB.prepare("SELECT title_ne,lines_json FROM poems WHERE published_date<?1 AND status='published' AND is_demo=0 ORDER BY published_date DESC LIMIT 3").bind(date).all()).results.map(p=>{try{const lines=JSON.parse(p.lines_json);return {title_ne:p.title_ne,lines_ne:Array.isArray(lines)?lines:[]}}catch{return {title_ne:p.title_ne,lines_ne:[]}}});
-    const x=await createPoem(env,stories,date,prior),id='poem_'+date.replaceAll('-',''),ts=nowSec();
+    const x=await draftDailyPoem(env,date,false,stories),id='poem_'+date.replaceAll('-',''),ts=nowSec();
     await env.DB.prepare(`INSERT INTO poems(id,published_date,title_ne,lines_json,theme,mood,inspiration_ne,poet_note_ne,inspired_story_ids_json,status,created_at,agent_version,provider,model,is_demo)
       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'published',?10,?11,?12,?13,0)`).bind(id,date,x.title_ne,JSON.stringify(x.lines_ne),x.theme,x.mood,x.inspiration_ne,x.poet_note_ne,JSON.stringify(stories.slice(0,6).map(s=>s.id)),ts,AGENT_VERSION,x._route.provider,x._route.model).run();
     await event(env,runId,'सम्पादक','publish','आजको मौलिक एआई कविता प्रकाशित भयो।',{poemId:id,date});
@@ -326,7 +354,7 @@ async function handleReleaseProbe(env,job){
  try{const x=await releaseProbe(env,job.kind);await completeInvocation(env,operationKey);await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:env.__trace?.length||1});}
  catch(e){await markInvocationUnknown(env,operationKey);await finishRun(env,runId,(e?.code==='NEWSROOM_DEFER'||e?.code==='COURT_STAGE_NEXT')?'skipped':'failed',{error:String(e?.message||e).slice(0,300),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e;}
 }
-async function consume(env,job){switch(job.type){case'release_probe':return handleReleaseProbe(env,job);case'durable_work':return executeWork(env,job,consume);case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return;case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'editorial_probe':return handleEditorialProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'corroborate_hourly':return corroborateHourly(env);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'abstract_article':return runAbstractSlot(env,job,{startRun,finishRun});case'publish_abstract':return publishEditorAbstract(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
+async function consume(env,job){switch(job.type){case'release_probe':return handleReleaseProbe(env,job);case'durable_work':return executeWork(env,job,consume);case'accountability':return runAccountability(env,job,{startRun,finishRun,event});case'forgotten_check':return;case'tick':return handleTick(env,job);case'catalog_refresh':return handleCatalogRefresh(env);case'qualify_route':return handleQualification(env,job);case'research_probe':return handleResearchProbe(env,job);case'editorial_probe':return handleEditorialProbe(env,job);case'correct_story':return correctStory(env,job,publishStorySnapshot);case'story_snapshot':return publishStorySnapshot(env,job.id);case'snapshot_rebuild':{const result=await rebuildPublicSnapshots(env,{full:Boolean(job.full)});for(const kind of ['prediction','debate'])await publishAccountability(env,kind);return result;}case'ingest':return handleIngest(env,job);case'corroborate_hourly':return corroborateHourly(env);case'analyze':return handleAnalyze(env,job);case'poem':return handlePoem(env,job);case'poem_preview':return handlePoemPreview(env,job);case'abstract_article':return runAbstractSlot(env,job,{startRun,finishRun});case'publish_abstract':return publishEditorAbstract(env,job);case'satire':return handleSatire(env,job);case'cleanup':return handleCleanup(env);default:throw new Error('unknown job '+job.type)}}
 async function storyList(env,url){
   const category=url.searchParams.get('category'),search=String(url.searchParams.get('search')||'').trim().slice(0,80),page=Math.max(1,Number(url.searchParams.get('page'))||1),pageSize=Math.max(1,Math.min(24,Number(url.searchParams.get('pageSize')||url.searchParams.get('limit'))||12)),offset=(page-1)*pageSize,maxFraming=Number(url.searchParams.get('maxFraming'))||100,days=Math.max(0,Math.min(365,Number(url.searchParams.get('days'))||0)),cutoff=days?nowSec()-days*86400:0,sort=url.searchParams.get('sort')==='coverage'?'source_count DESC,published_at DESC':'published_at DESC';
   const clauses=["status='published'","published_at IS NOT NULL","framing_score<=?1","published_at>=?2"],args=[maxFraming,cutoff];if(category){clauses.push('category=?'+(args.length+1));args.push(category)}if(search){clauses.push("(headline_ne LIKE ?"+(args.length+1)+" OR summary_ne LIKE ?"+(args.length+2)+")");args.push('%'+search+'%','%'+search+'%')}
