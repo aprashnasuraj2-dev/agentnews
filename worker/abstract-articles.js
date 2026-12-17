@@ -96,9 +96,14 @@ export function abstractMemory(recent,reason){
   :/JSON|truncated_model_output|OUTPUT_LIMIT/i.test(review)
    ?'अघिल्लो उत्तर अधुरो वा पढ्न नमिल्ने थियो। अनुच्छेद पूरा गरेर एक मात्र वैध JSON object बन्द गर्नुहोस्।'
    :null;
- return {recent_essays:recent.slice(0,8).map(row=>({
-  title_ne:String(row.title_ne||'').slice(0,150),theme_ne:String(row.theme_ne||'').slice(0,90),argument_ne:String(row.dek_ne||'').slice(0,220)
- })),revision_note_ne:revise};
+ const recent_essays=[],encoder=new TextEncoder();
+ // Leave room in the 18 KB prompt for the shared Nepali policy and fixed task brief.
+ for(const row of recent.slice(0,8)){
+  const entry={title_ne:String(row.title_ne||'').slice(0,150),theme_ne:String(row.theme_ne||'').slice(0,90),argument_ne:String(row.dek_ne||'').slice(0,220)};
+  if(encoder.encode(JSON.stringify([...recent_essays,entry])).byteLength>6000)break;
+  recent_essays.push(entry);
+ }
+ return {recent_essays,revision_note_ne:revise};
 }
 export function validateAgentAbstract(essay){
  // Reject unlabeled opening vignettes and internal line recycling, not just exact duplicates.
