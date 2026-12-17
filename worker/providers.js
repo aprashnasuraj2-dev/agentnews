@@ -37,6 +37,7 @@ export function parseJsonObject(raw){
 }
 // Analysis requires a complete bounded JSON reply; this auto/free route repeatedly truncated it in production.
 export function purposeRouteAllowed(purpose,route){
+ if(purpose==='research_pilot')return route.platform==='nvidia';
  if(purpose==='analysis'&&route.platform==='kilo')return false;
  // This exact free route repeatedly produced malformed Abstract JSON below the output cap.
  return !(purpose==='abstract_article'&&route.platform==='kilo'&&route.model_id==='upstage/solar-mini-4-5-free');
