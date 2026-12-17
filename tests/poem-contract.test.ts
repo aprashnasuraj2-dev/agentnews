@@ -1,4 +1,22 @@
-import test from 'node:test';import assert from 'node:assert/strict';
+import test from 'node:test';
+import assert from 'node:assert/strict';
 // @ts-expect-error Worker JS module
-import {validatePoem,poemContract,POEM_LINE_KEYS} from '../worker/editorial.js';
-test('poem contract requires twelve distinct Nepali lines, preserves order and rejects repeated or invalid lines',()=>{const lines=['घाम झर्‍यो आँगनमा','बाटोले सम्झना बोक्यो','आमाको स्वर टाढा भयो','ढुङ्गाले पाइला चिन्यो','खोलाले गीत सुनायो','रातले आकाश ओढ्यो','चिठीको अक्षर बोल्यो','झ्यालमा आशा पलायो','माटोले हात समायो','बादलले घर छोप्यो','समयले आँखा खोल्यो','बिहान फेरि फर्कियो'];const x={title_ne:'घरको उज्यालो',inspiration_ne:'घरको सम्झनाले जन्मेको कविता',poet_note_ne:'आशाको प्रतीकमा रचना गरिएको कविता',theme:'hope',mood:'reflective',...Object.fromEntries(POEM_LINE_KEYS.map((k:string,i:number)=>[k,lines[i]]))};assert.equal(poemContract().required.length,17);assert.deepEqual(validatePoem(x).lines_ne,lines);assert.throws(()=>validatePoem({...x,line_01:'English only'}));assert.throws(()=>validatePoem({...x,...Object.fromEntries(POEM_LINE_KEYS.map((k:string)=>[k,'एउटै हरफ']))}));});
+import {validatePoem,poemContract,POET_CRAFT} from '../worker/editorial.js';
+const lines=['घाम झर्‍यो भत्केको आँगनमा','आमाले मेरो थाल अझै पुछ्नुभयो','ढुङ्गामा छोडेको पाइला पानीले भरियो','ढोका खुल्यो तर कोही भित्र पसेन'];
+const draft={title_ne:'घरको उज्यालो',form:'free_verse',inspiration_ne:'खाली घरको एउटा साँझ',poet_note_ne:'मुक्तछन्दले बोलाइ बीचमै रोक्न दियो। ढोकाको बिम्बले अन्तिम हरफको गति थाम्छ।',theme:'loss',mood:'reflective',lines_ne:lines};
+test('poetry supports subject-led forms and preserves line order',()=>{
+ assert.deepEqual(poemContract().properties.form.enum,['free_verse','ghazal','satire','meditation']);
+ assert.deepEqual(validatePoem(draft).lines_ne,lines);
+ assert.equal(validatePoem({...draft,form:'satire'}).form,'satire');
+ assert.throws(()=>validatePoem({...draft,form:'meditation'}));
+ assert.throws(()=>validatePoem({...draft,form:'ghazal'}));
+ assert.match(POET_CRAFT,/काफिया.*रदीफ/u);
+ assert.match(POET_CRAFT,/तखल्लुस दिइएको भए/u);
+});
+test('invalid, Roman, punctuated duplicates, and reused recent verse cannot publish',()=>{
+ assert.throws(()=>validatePoem({...draft,lines_ne:[...lines,'Roman पाठ']}));
+ assert.throws(()=>validatePoem({...draft,lines_ne:[...lines,'अँध्यारो — फेरि']}));
+ assert.throws(()=>validatePoem({...draft,lines_ne:[...lines,lines[0]+'।']}));
+ assert.throws(()=>validatePoem(draft,[{lines_ne:[lines[2]]}]));
+ assert.throws(()=>validatePoem({...draft,lines_ne:[...lines,'']} ));
+});
