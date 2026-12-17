@@ -185,7 +185,8 @@ async function handlePoem(env,job){
     const stories=(await env.DB.prepare("SELECT id,headline_ne,category,impact_ne FROM stories WHERE status IN ('published','corrected') ORDER BY published_at DESC LIMIT 12").all()).results;
     // On quiet days the poet can choose an independent literary theme.
     await event(env,runId,'कवि','inspire','दिनका व्यापक मानवीय विषयबाट सीमित एक-call कविता सिर्जना हुँदैछ।',{storyCount:stories.length,plan:POEM_PLAN.schema});
-    const x=await createPoem(env,stories,date),id='poem_'+date.replaceAll('-',''),ts=nowSec();
+    const prior=(await env.DB.prepare("SELECT title_ne,lines_json FROM poems WHERE published_date<?1 AND status='published' AND is_demo=0 ORDER BY published_date DESC LIMIT 3").bind(date).all()).results.map(p=>{try{const lines=JSON.parse(p.lines_json);return {title_ne:p.title_ne,lines_ne:Array.isArray(lines)?lines:[]}}catch{return {title_ne:p.title_ne,lines_ne:[]}}});
+    const x=await createPoem(env,stories,date,prior),id='poem_'+date.replaceAll('-',''),ts=nowSec();
     await env.DB.prepare(`INSERT INTO poems(id,published_date,title_ne,lines_json,theme,mood,inspiration_ne,poet_note_ne,inspired_story_ids_json,status,created_at,agent_version,provider,model,is_demo)
       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'published',?10,?11,?12,?13,0)`).bind(id,date,x.title_ne,JSON.stringify(x.lines_ne),x.theme,x.mood,x.inspiration_ne,x.poet_note_ne,JSON.stringify(stories.slice(0,6).map(s=>s.id)),ts,AGENT_VERSION,x._route.provider,x._route.model).run();
     await event(env,runId,'सम्पादक','publish','आजको मौलिक एआई कविता प्रकाशित भयो।',{poemId:id,date});
