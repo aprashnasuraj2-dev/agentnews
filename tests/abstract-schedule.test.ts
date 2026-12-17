@@ -43,7 +43,12 @@ test('abstract quality gate rejects short, recycled or markup-shaped articles',(
 });
 test('bounded editorial memory reuses durable arguments and maps errors without exposing raw responses',()=>{
  const memory=abstractMemory(Array.from({length:10},(_,i)=>({title_ne:'शीर्षक '+i,theme_ne:'सेवा',dek_ne:'तर्क '.repeat(200),paragraphs_json:'private body'})),"inference_retry: Expected JSON at position 3");
- assert.equal(memory.recent_essays.length,8);
+ assert.equal(memory.recent_essays[0].title_ne,'शीर्षक 0');
+ assert.ok(memory.recent_essays.length<=8);
+ const bulky={title_ne:'अ'.repeat(150),theme_ne:'भ'.repeat(90),dek_ne:'ग'.repeat(220)};
+ const capped=abstractMemory(Array(8).fill(bulky),null);
+ assert.ok(capped.recent_essays.length>0&&capped.recent_essays.length<8);
+ assert.ok(Buffer.byteLength(JSON.stringify(capped.recent_essays))<=6000);
  assert.ok(memory.recent_essays.every((x:{argument_ne:string})=>x.argument_ne.length<=220));
  assert.match(memory.revision_note_ne,/JSON/);
  assert.doesNotMatch(JSON.stringify(memory),/private body|Expected JSON/);
