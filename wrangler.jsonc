@@ -20,7 +20,8 @@
       {
         "binding": "JOBS",
         "queue": "aalochak-jobs"
-      }
+      },
+      {"binding": "RESEARCH_JOBS", "queue": "agentnews-research-pilot"}
     ],
     "consumers": [
       {
@@ -30,7 +31,8 @@
         "max_retries": 4,
         "dead_letter_queue": "aalochak-deadletter",
         "max_concurrency": 1
-      }
+      },
+      {"queue": "agentnews-research-pilot", "max_batch_size": 1, "max_batch_timeout": 2, "max_retries": 4, "max_concurrency": 1}
     ]
   },
   "durable_objects": {
