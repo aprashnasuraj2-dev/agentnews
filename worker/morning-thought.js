@@ -26,12 +26,12 @@ const words=s=>s.split(/\s+/u).length;
 const phrases=s=>{const a=key(s).split(' ');return new Set(a.slice(4).map((_,i)=>a.slice(i,i+5).join(' ')))};
 export function validateMorning(input,recent=[]){
  const clean=(name,min,max)=>{
-  const s=typeof input?.[name]==='string'?input[name].normalize('NFC').trim():'';
+  const s=typeof input?.[name]==='string'?(name==='thought_ne'?input[name].replace(/\r?\n\s*/gu,'\u2028').replace(/\u2028+/gu,'\u2028\u2028'):input[name]).normalize('NFC').trim():'';
   if(s.length<min||s.length>max||!/[\u0904-\u0939]/u.test(s)||/[A-Za-z<>\p{Cc}\u200b\u202a-\u202e\u2066-\u2069—]/u.test(s))throw new Error('MORNING_INVALID_'+name);
   return s.replace(/ +/g,' ');
  };
- const title_ne=clean('title_ne',7,100),thought_ne=clean('thought_ne',110,780),question_ne=clean('question_ne',19,230);
- if(!/[।]$/u.test(thought_ne)||/(?:के तपाईंले कहिल्यै|तपाईंलाई कस्तो लाग्छ|यसबाट के सिक्न सकिन्छ|हामीले के सिक्न सक्छौँ)/u.test(question_ne)||words(thought_ne)<30||words(thought_ne)>100||/[?？]/u.test(thought_ne)||!/^([^?？]+)\?$/u.test(question_ne)||/(?:सकारात्मक सोच|आफ्नो सपना पछ्याउनुहोस्|जीवन एउटा यात्रा|प्रेरणादायी उद्धरण)/u.test(thought_ne))throw new Error('MORNING_DEPTH');
+ const title_ne=clean('title_ne',7,100),thought_ne=clean('thought_ne',650,1980),question_ne=clean('question_ne',19,230);
+ if(!/[।]$/u.test(thought_ne)||/(?:के तपाईंले कहिल्यै|तपाईंलाई कस्तो लाग्छ|यसबाट के सिक्न सकिन्छ|हामीले के सिक्न सक्छौँ)/u.test(question_ne)||words(thought_ne)<165||words(thought_ne)>320||thought_ne.split(/\u2028{2}/u).length<3||/[?？]/u.test(thought_ne)||!/^([^?？]+)\?$/u.test(question_ne)||/(?:सकारात्मक सोच|आफ्नो सपना पछ्याउनुहोस्|जीवन एउटा यात्रा|प्रेरणादायी उद्धरण)/u.test(thought_ne))throw new Error('MORNING_DEPTH');
  const own=phrases(thought_ne);
  for(const r of recent){
   const prior=phrases(r.thought_ne);
@@ -68,10 +68,10 @@ export async function releaseMorning(env,{date},t=sec()){
 }
 async function draftMorning(env,date,recent){
  const ordinal=Math.floor(Date.parse(date)/86400000);
- const prompt="बिहानको विचारका लागि ४५ देखि ९० शब्दमा मौलिक नेपाली लघुचिन्तन लेख्नुहोस्। पाठकले बिहान अरूसँग बहस गर्न लायक एउटा निर्णय रोज्नुहोस्, सामान्य विषय वा सद्गुण होइन। पहिलो दुई वाक्यमा नाम नदिई कसले कुन निर्णय गर्नुपर्छ र कसलाई के पर्छ भन्ने देखाउनुहोस्। चलनचल्तीको उत्तर किन कसैका लागि उचित छ र त्यसले अर्को व्यक्तिलाई कस्तो छुट्टै मूल्य तिराउँछ भन्ने देखिने दृश्य लेख्नुहोस्। त्यसपछि पहिलो नियम हटाए पनि नसुल्झिने, वा अर्को समस्या आउन सक्ने एउटा अप्रत्याशित परिणाम देखाउनुहोस्। उदाहरण काल्पनिक भए मानौँ भनेर स्पष्ट गर्नुहोस्, तर प्रत्येक दिन उही सुरुवात नदोहोर्‍याउनुहोस्। निजी रूपमा फेरि पढ्नुहोस्: ठाउँ, वस्तु वा नियम फेर्दा पनि उस्तै मिल्ने वाक्य, पाठकलाई सिकाउने निष्कर्ष, नारा र अनुवादको गन्ध काट्नुहोस्। कुन नियम बदल्ने, कसको खर्च स्वीकार्ने वा कुन प्रमाणले निर्णय बदल्ने भन्ने रोज्न लगाउने एउटै अन्तिम प्रश्न question_ne मा राख्नुहोस्। एक पक्षलाई मूर्ख बनाएर सजिलो उत्तर नदिनुहोस्। ‘तपाईंलाई कस्तो लाग्छ’ जस्तो जुनसुकै लेखमा मिल्ने प्रश्न नलेख्नुहोस्। thought_ne मा प्रश्न चिह्न नराख्नुहोस् र पूर्णविराम । मा टुङ्ग्याउनुहोस्। question_ne को अन्त्य ? मा गर्नुहोस्। तथ्याङ्क वा वास्तविक व्यक्तिबारे अपुष्ट दाबी, उद्धरण, लिंक, लैटिन अक्षर र मार्कडाउन नदिनुहोस्। विषयको सङ्केत जस्ताको तस्तै नलेख्नुहोस्। JSON मात्र: title_ne, thought_ne, question_ne।";
+ const prompt="बिहानको विचारका लागि १९० देखि २६५ शब्दमा मौलिक नेपाली लघुनिबन्ध लेख्नुहोस्। पाठकले बिहान अरूसँग बहस गर्न लायक एउटा निर्णय रोज्नुहोस्, सामान्य विषय वा सद्गुण होइन। पहिलो दुई वाक्यमा नाम नदिई कसले कुन निर्णय गर्नुपर्छ र कसलाई के पर्छ भन्ने देखाउनुहोस्। चलनचल्तीको उत्तर किन कसैका लागि उचित छ र त्यसले अर्को व्यक्तिलाई कस्तो छुट्टै मूल्य तिराउँछ भन्ने देखिने दृश्य लेख्नुहोस्। त्यसपछि पहिलो नियम हटाए पनि नसुल्झिने, वा अर्को समस्या आउन सक्ने एउटा अप्रत्याशित परिणाम देखाउनुहोस्। उदाहरण काल्पनिक भए मानौँ भनेर स्पष्ट गर्नुहोस्, तर प्रत्येक दिन उही सुरुवात नदोहोर्‍याउनुहोस्। निजी रूपमा फेरि पढ्नुहोस्: ठाउँ, वस्तु वा नियम फेर्दा पनि उस्तै मिल्ने वाक्य, पाठकलाई सिकाउने निष्कर्ष, नारा र अनुवादको गन्ध काट्नुहोस्। कुन नियम बदल्ने, कसको खर्च स्वीकार्ने वा कुन प्रमाणले निर्णय बदल्ने भन्ने रोज्न लगाउने एउटै अन्तिम प्रश्न question_ne मा राख्नुहोस्। एक पक्षलाई मूर्ख बनाएर सजिलो उत्तर नदिनुहोस्। ‘तपाईंलाई कस्तो लाग्छ’ जस्तो जुनसुकै लेखमा मिल्ने प्रश्न नलेख्नुहोस्। thought_ne लाई ३ वा ४ स्पष्ट अनुच्छेदमा बाँडेर JSON string भित्र अनुच्छेदबीच \\n\\n राख्नुहोस्। एउटा अनुच्छेदमा सामान्य नियमले समाधान गर्न खोजेको समस्या र अर्कोमा त्यो नियमबाट सर्ने खर्च देखाउनुहोस्। अन्तिम अनुच्छेदमा विकल्प, त्यसको कमजोरी र कुन नतिजाले तपाईंको विचार बदल्छ भन्नुहोस्। thought_ne मा प्रश्न चिह्न नराख्नुहोस् र पूर्णविराम । मा टुङ्ग्याउनुहोस्। question_ne को अन्त्य ? मा गर्नुहोस्। तथ्याङ्क वा वास्तविक व्यक्तिबारे अपुष्ट दाबी, उद्धरण, लिंक, लैटिन अक्षर र मार्कडाउन नदिनुहोस्। विषयको सङ्केत जस्ताको तस्तै नलेख्नुहोस्। JSON मात्र: title_ne, thought_ne, question_ne।";
  const messages=[{role:'system',content:prompt},{role:'user',content:JSON.stringify({angle:angles[ordinal%angles.length],avoid:recent.slice(0,5).map(r=>r.title_ne)})}];
  const validate=raw=>validateMorning(parseJsonObject(raw),recent);
- const r=await runAgent({...env,MAX_ROUTE_ATTEMPTS:'1'},{messages,validate,jsonSchema:schema,tools:[],purpose:'morning_thought',temperature:.55,maxTokens:2200,limits:{maxModelCalls:1,maxTotalCalls:1,maxSteps:1,timeoutMs:100000}});
+ const r=await runAgent({...env,MAX_ROUTE_ATTEMPTS:'1'},{messages,validate,jsonSchema:schema,tools:[],purpose:'morning_thought',temperature:.55,maxTokens:4000,limits:{maxModelCalls:1,maxTotalCalls:1,maxSteps:1,timeoutMs:100000}});
  if(!r.route?.provider||!r.route?.model)throw new Error('MORNING_NO_CREDIT');
  return {...validate(r.text),provider:r.route.provider,model:r.route.model};
 }

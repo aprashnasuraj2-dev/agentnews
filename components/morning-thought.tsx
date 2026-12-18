@@ -53,7 +53,7 @@ export function MorningThought(){
     const published=new Date(item.published_at*1000);
     return <>
       {heading&&<h3 lang="ne">{item.title_ne}</h3>}
-      <p lang="ne">{item.thought_ne}</p>
+      {item.thought_ne.split(/\u2028+|\n\s*\n/u).filter(Boolean).map((p,i)=><p key={i} lang="ne">{p}</p>)}
       <p className={styles.question} lang="ne">{item.question_ne}</p>
       <p className={styles.meta}><time dateTime={published.toISOString()}>{numeral(stamp.format(published),pref.neDigits)} {tr(t('नेपाल समय','Nepal time'))}</time>{typeof item.editorial_credit==='string'&&<span>{item.editorial_credit}</span>}{item.editorially_revised&&<span>{tr(t('सम्पादकीय परिमार्जनसहित','Editorially revised'))}</span>}</p>
       <ShareThought key={item.id} item={item}/>
