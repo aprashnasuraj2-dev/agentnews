@@ -55,3 +55,5 @@
 .story-reader .reader-footer-row button[aria-expanded="true"]{color:var(--brand);font-weight:650}
 .story-reader .reader-footer-row button:focus-visible{outline:2px solid var(--brand);outline-offset:-3px;border-radius:.2rem}
 .story-reader .reader-footer [hidden]{display:none!important}
+
+.story-reader .reader-model-credit{font-size:.83rem;color:var(--muted);margin:.65rem .36rem .05rem;overflow-wrap:anywhere}

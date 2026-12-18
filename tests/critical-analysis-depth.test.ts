@@ -52,3 +52,9 @@ test('publisher evidence uses existing matched story text only, never a differen
  assert.equal(publisherArticleEvidence(html+'<article><p>Another item.</p></article>',title,description),description);
  assert.equal(publisherArticleEvidence(html,title,'पालिकाले बाल खोप कार्यक्रमका लागि सबै अभिभावकलाई विद्यालयमा आउन आग्रह गरेको छ।'),'पालिकाले बाल खोप कार्यक्रमका लागि सबै अभिभावकलाई विद्यालयमा आउन आग्रह गरेको छ।');
 });
+test('an expanded publisher lead must use non-redundant sourced reporting, not a token one-line summary',()=>{
+ const opts={depth:'feature',expandedLead:true};
+ assert.equal(assembleNewsDepth(draft,lead,opts).summary_ne,lead+'\n\n'+context);
+ assert.throws(()=>assembleNewsDepth({...draft,report_context_ne:lead},lead,opts),/NEWS_REPORT_MISSING_SOURCED_CONTEXT/);
+ assert.match(newsEditorialPrompt('feature',true,true),/two factual paragraphs/);
+});
