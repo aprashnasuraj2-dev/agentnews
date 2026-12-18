@@ -86,7 +86,8 @@ export async function enrichThinPublisherLead(source,article,fetcher=fetch){
    html+=decoder.decode();
   }finally{await reader.cancel().catch(()=>{});}
   const meta=metadata(html);
-  if(meta.title&&!matchesPublisherTitle(article.title,meta.title))return null;
+  const visibleTitle=decodeXml(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/iu)?.[1]||'');
+  if(meta.title&&!matchesPublisherTitle(article.title,meta.title)&&!matchesPublisherTitle(article.title,visibleTitle))return null;
   if(article.published_at&&Number.isFinite(meta.publishedAt)&&Math.abs(article.published_at-meta.publishedAt)>24*3600)return null;
   const body=publisherArticleEvidence(html,article.title,snippet||meta.snippet,{wordpressMain:host(url)==='9to5mac.com'});
   return body.length>=500&&body.length>=snippet.length+200&&new Set(readableWords(body)).size>=45?body:null;
