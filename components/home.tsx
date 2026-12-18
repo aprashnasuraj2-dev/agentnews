@@ -9,6 +9,7 @@ import {socialImagePath} from '@/lib/social-preview.js';
 import {formatNepalPublication} from '@/lib/article-meta';
 import {PoemHome} from './literature';
 import {HomeArena} from './home-arena';
+import {MorningThought} from './morning-thought';
 import {AbstractShelf} from './abstract-articles';
 import {ResourceView,useResource} from './resource';
 import {api} from '@/lib/api';
@@ -93,6 +94,7 @@ export function Home(){
         {latest.length>0&&<div className={styles.wire}><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></div>}
       </section>)}
     </div>
+    <MorningThought/>
     <HomeArena/>
     {edition.other.length>0&&<section className={styles.other} aria-labelledby="edition-other"><h2 id="edition-other">{tr(t('थप खबर','Other headlines'))}</h2><HeadlineList items={edition.other}/></section>}
     <section className={styles.culture} id="edition-culture" aria-label={tr(t('साहित्य र सिर्जना','Literature and creativity'))}>

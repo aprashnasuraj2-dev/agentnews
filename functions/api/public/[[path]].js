@@ -5,6 +5,7 @@ export async function onRequest(context){
   const parts=context.params.path?(Array.isArray(context.params.path)?context.params.path.join('/'):String(context.params.path)).split('/').filter(Boolean):[];
   let key=null;
   if(parts[0]==='index')key='public:index:v1';
+  else if(parts.length===1&&parts[0]==='morning-thought')key='public:morning-thought:v1';
   else if(parts.length===1&&parts[0]==='activity')key='public:activity:v1';
   
   else if(parts[0]==='accountability'&&parts.length===2&&['prediction','debate'].includes(parts[1]))key='public:accountability:'+parts[1]+':v1';
@@ -21,6 +22,6 @@ export async function onRequest(context){
   const value=await context.env.PUBLIC_CACHE.get(key);
   if(!value)return new Response(JSON.stringify({ok:false,error:'snapshot not found'}),{status:404,headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=30'}});
   let clean;try{clean=JSON.stringify(publicProjection(JSON.parse(value)))}catch{return new Response('Content unavailable',{status:503})}
-  const response=new Response(context.request.method==='HEAD'?null:clean,{headers:{'content-type':'application/json; charset=utf-8','cache-control':key==='public:activity:v1'?'public,max-age=30,s-maxage=30':'public,max-age=300,stale-while-revalidate=86400','x-content-type-options':'nosniff'}});
+  const response=new Response(context.request.method==='HEAD'?null:clean,{headers:{'content-type':'application/json; charset=utf-8','cache-control':(key==='public:activity:v1'||key==='public:morning-thought:v1')?'public,max-age=30,s-maxage=30':'public,max-age=300,stale-while-revalidate=86400','x-content-type-options':'nosniff'}});
   if(context.request.method==='GET')context.waitUntil(caches.default.put(cacheKey,response.clone()).catch(()=>{}));return response;
 }
