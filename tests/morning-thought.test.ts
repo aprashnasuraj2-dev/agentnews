@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+// @ts-expect-error Worker JavaScript modules have no .d.ts.
 import {morningTick,morningReleaseTime,runMorning,releaseMorning,validateMorning,MORNING_KEY} from '../worker/morning-thought.js';
+// @ts-expect-error Worker JavaScript modules have no .d.ts.
 import {publicProjection} from '../worker/public-projection.js';
 
 const date='2026-12-19', at=morningReleaseTime(date);
