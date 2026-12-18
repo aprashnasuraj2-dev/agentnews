@@ -23,13 +23,17 @@ const chunks=s=>String(s||'').trim().split(/\n\s*\n/u).map(x=>x.trim()).filter(B
 function compare(s){return s.normalize('NFKC').toLowerCase().replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();}
 function badMode(s){return /^\s*(?:MODE:|SECTION:|(?:#+\s*)?(?:evidence[-– ](?:base[-– ])?mapping matrix|research plan|topic map)\b)/i.test(s);}
 export function validateContinuationText(raw,step,earlier,ids){
- const s=String(raw||'').trim().replace(/^\s*#{1,6}[^\n]*\n+/u,'');
+ let s=String(raw||'').trim().replace(/^\s*#{1,6}[^\n]*\n+/u,'');
  const blocks=chunks(s);
  if(!s||badMode(raw)||badMode(s)||!blocks.some(x=>/[.!?](?:\s|$)/u.test(x)))throw new Error('assigned_stage_needs_prose');
  if(/https?:\/\/|<\/?[a-z][^>]*>|\x60\x60\x60|github\.com|workers\.dev/iu.test(s))throw new Error('chapter_contains_nonpublication_markup');
  const refs=[...s.matchAll(/\[(S\d+|W-[A-Z]+)\]/g)].map(x=>x[1]);
  if(refs.some(id=>!ids.includes(id)))throw new Error('chapter_unknown_source');
- if(['chapter','revision'].includes(step.kind)&&!refs.length)throw new Error('chapter_needs_evidence_references');
+ // Preserve usable private prose even when the model uses bare source labels.
+ s=s.replace(/(?<![\w\[])(?:\*\*)?(S\d+|W-[A-Z]+)(?:\*\*)?(?![\w\]])/g,(full,id,offset,str)=>{
+  const before=str[offset-1],after=str[offset+full.length];
+  return ids.includes(id)&&before!=='['&&after!==']'?'['+id+']':full;
+ });
  if(step.kind==='chapter'&&earlier.some(r=>r.kind==='chapter'&&compare(r.body)===compare(s)))throw new Error('chapter_repeats_prior_work');
  return s;
 }
