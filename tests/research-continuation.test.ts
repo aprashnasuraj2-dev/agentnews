@@ -10,6 +10,8 @@ test('blocks recycled evidence maps and unknown references',()=>{
  assert.throws(()=>validateContinuationText('### Evidence Mapping Matrix\nSome prose. [S1]',chapter,[],['S1']),/needs_prose/);
  assert.throws(()=>validateContinuationText('Unsupported number. [S9]',chapter,[],['S1']),/unknown_source/);
  assert.equal(validateContinuationText('Keep causal claims separate from observations. [S1]',chapter,[],['S1']),'Keep causal claims separate from observations. [S1]');
+ assert.equal(validateContinuationText('A useful private draft with no inline label.',chapter,[],['S1']),'A useful private draft with no inline label.');
+ assert.equal(validateContinuationText('A traceable baseline cites **S1**.',chapter,[],['S1']),'A traceable baseline cites [S1].');
  assert.equal(assembleContinuation([],[]),null);
 });
 test('duplicate delivery advances once and a restarted worker writes the next chapter',async()=>{
