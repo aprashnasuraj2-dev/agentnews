@@ -18,6 +18,10 @@ function metadata(html){
 }
 const publicNewsType=o=>[o?.['@type']].flat().some(x=>/^(?:Article|NewsArticle|ReportageNewsArticle|AnalysisNewsArticle)$/i.test(String(x)));
 const readableWords=s=>String(s||'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+function matchesPublisherTitle(a,b){
+ const normalized=s=>readableWords(s).join(' ');
+ return Boolean(a&&b&&(normalized(a)===normalized(b)||titleSimilarity(a,b)>=.60));
+}
 function excerptMatches(lead,excerpt){
  const a=new Set(readableWords(lead)),b=new Set(readableWords(excerpt).slice(0,75));
  if(a.size<9||b.size<9)return false;
@@ -25,7 +29,7 @@ function excerptMatches(lead,excerpt){
  return shared>=8&&shared/Math.min(a.size,b.size)>=.72;
 }
 // Use more evidenced text from the already-fetched publisher response, not search snippets.
-export function publisherArticleEvidence(html,title,description){
+export function publisherArticleEvidence(html,title,description,{wordpressMain=false}={}){
  const fallback=cleanFeedExcerpt(description||'').slice(0,600);
  for(const script of String(html).matchAll(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/giu)){
   if(script[1].length>180_000)continue;
@@ -38,18 +42,56 @@ export function publisherArticleEvidence(html,title,description){
    }
   }catch{}
  }
- const articles=[...String(html).matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/giu)];
- if(articles.length!==1||!fallback)return fallback;
- const [,attrs,content]=articles[0];
- const h1=content.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/iu);
- if(!(h1&&titleSimilarity(title,decodeXml(h1[1]))>=.60)&&!/\btype-post\b/i.test(attrs))return fallback;
- const withoutFurniture=content.replace(/<(aside|nav|footer|script|style|form)\b[^>]*>[\s\S]*?<\/\1>/giu,' ');
- const ps=[...withoutFurniture.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/giu)].map(m=>cleanFeedExcerpt(decodeXml(m[1]))).filter(p=>p.length>=45);
+ const page=String(html),articles=[...page.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/giu)];
+ if(!fallback)return fallback;
+ let content=null;
+ if(articles.length===1){
+  const [,attrs,body]=articles[0],h1=body.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/iu);
+  if((h1&&matchesPublisherTitle(title,decodeXml(h1[1])))||(!h1&&/\btype-post\b/i.test(attrs)))content=body;
+ }
+ // Some WordPress publishers use <main> for the story and <article> for unrelated cards.
+ if(content===null&&wordpressMain){
+  const mains=[...page.matchAll(/<main\b[^>]*>([\s\S]*?)<\/main>/giu)];
+  const main=mains.length===1?mains[0][1]:'',h1=main.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/iu);
+  if(h1&&matchesPublisherTitle(title,decodeXml(h1[1])))content=main.replace(/<article\b[^>]*>[\s\S]*?<\/article>/giu,' ');
+ }
+ if(content===null)return fallback;
+ const withoutFurniture=content.replace(/<(aside|nav|footer|script|style|form|figure|template)\b[^>]*>[\s\S]*?<\/\1>/giu,' ');
+ const ps=[...withoutFurniture.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/giu)]
+  .filter(m=>!wordpressMain||/\bwp-block-paragraph\b/iu.test(m[1]))
+  .map(m=>cleanFeedExcerpt(decodeXml(m[2]))).filter(p=>p.length>=45&&!/^(?:read more|related stories|subscribe|get the newsletter|add .+ on google)/iu.test(p));
  const start=ps.slice(0,5).findIndex(p=>excerptMatches(fallback,p));
  // Anchor to the publisher's head description; a sidebar or unrelated liveblog is not evidence.
  if(start<0||ps.length-start<2)return fallback;
  const body=ps.slice(start,start+6).join('\n\n').slice(0,2600);
  return body.length>Math.max(240,fallback.length+50)?body:fallback;
+}
+// Only one extra publisher GET for a thin, already-admitted lead; no discovery or inferred URLs.
+export async function enrichThinPublisherLead(source,article,fetcher=fetch){
+ const snippet=cleanFeedExcerpt(article.snippet||'');
+ const url=article.canonical_url||article.url;
+ if(source.enabled!==1||snippet.length>=650||!validUrl(url,source)||host(url)!==host(source.homepage_url))return null;
+ const target=new URL(url);
+ if(target.pathname==='/'||!article.title)return null;
+ const limit=512*1024;
+ try{
+  const response=await fetcher(target.href,{redirect:'error',signal:AbortSignal.timeout(4500),headers:{accept:'text/html, application/xhtml+xml','user-agent':'NepaliAiAgent/2.5 (+https://nepaliaiagent.pages.dev/ne/methodology/)'}});
+  if(!response.ok||response.redirected||(response.url&&canonicalizeUrl(response.url)!==canonicalizeUrl(target.href))||!response.body||!/^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(response.headers.get('content-type')||'')||Number(response.headers.get('content-length'))>limit)return null;
+  const reader=response.body.getReader(),decoder=new TextDecoder();let html='',count=0;
+  try{
+   while(count<limit){
+    const {done,value}=await reader.read();if(done)break;
+    const chunk=value.subarray(0,limit-count);count+=chunk.byteLength;html+=decoder.decode(chunk,{stream:true});
+   }
+   html+=decoder.decode();
+  }finally{await reader.cancel().catch(()=>{});}
+  const meta=metadata(html);
+  const visibleTitle=decodeXml(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/iu)?.[1]||'');
+  if(meta.title&&!matchesPublisherTitle(article.title,meta.title)&&!matchesPublisherTitle(article.title,visibleTitle))return null;
+  if(article.published_at&&Number.isFinite(meta.publishedAt)&&Math.abs(article.published_at-meta.publishedAt)>24*3600)return null;
+  const body=publisherArticleEvidence(html,article.title,snippet||meta.snippet,{wordpressMain:host(url)==='9to5mac.com'});
+  return body.length>=500&&body.length>=snippet.length+200&&new Set(readableWords(body)).size>=45?body:null;
+ }catch{return null;}
 }
 export async function publisherMetadata(source,url){
  if(!validUrl(url,source))return null;

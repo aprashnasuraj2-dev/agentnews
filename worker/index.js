@@ -11,7 +11,7 @@ import {abstractSlotsForTick,publishEditorAbstract,runAbstractSlot} from './abst
 import {persistWork,pumpWork,executeWork,deferred} from './durable-work.js';
 import {runAccountability,accountabilityResponse,publishAccountability} from './accountability.js';
 import {correctStory} from './corrections.js';
-import {searchPublisher,corroboratePublisher} from './source-diversity.js';
+import {searchPublisher,corroboratePublisher,enrichThinPublisherLead} from './source-diversity.js';
 import {blockedLeadIdSql,leadSourceAllowed,preferredLeadIdSql} from './source-lead-policy.js';
 import {isPriorityPublisher,readPriorityPublisher} from './priority-publishers.js';
 import {parseFeed,canonicalizeUrl,titleKey,bestTitleCluster,bilingualEventKey,cleanFeedExcerpt} from './rss.js';
@@ -147,9 +147,12 @@ async function handleAnalyze(env,job){
     if(!sourceCount){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'no source evidence'});return}
     operationKey=job.force?'analysis-repair:'+article.id+':'+String(job.revision||'repair-v1'):'analysis-cluster:'+await sha256(article.cluster_key);
     if(!(await claimInvocation(env,{operationKey,runId,version:AGENT_VERSION}))){await env.DB.prepare("UPDATE raw_articles SET status='ignored' WHERE id=?1 AND status='queued'").bind(article.id).run();await finishRun(env,runId,'skipped',{error:'cluster already dispatched'});return}
-    await event(env,runId,'सङ्कलक','context','स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।',{articleId:article.id,sourceCount,plan:NEWS_PLAN.schema});
+    const expanded=await enrichThinPublisherLead(source,article);
+    const writingArticle=expanded?{...article,snippet:expanded}:article;
+    const sourceContextHash=expanded?await sha256(expanded):null;
+    await event(env,runId,'सङ्कलक','context','स्वतन्त्र स्रोत, headline history र discovery context को सीमित bundle तयार भयो।',{articleId:article.id,sourceCount,sourceContextHash,plan:NEWS_PLAN.schema});
     await event(env,runId,'लेखक','write','एकै सीमित AI call भित्र नेपाली लेखन, विश्लेषण र आलोचना शैली लागू हुँदैछ।',{articleId:article.id});
-    const x=await analyzeArticle({...env,RESEARCH_ENRICHMENT_ENABLED:'false'},article,source,{related_coverage:related},{singleSource:sourceCount===1});
+    const x=await analyzeArticle({...env,RESEARCH_ENRICHMENT_ENABLED:'false'},writingArticle,source,{related_coverage:related},{singleSource:sourceCount===1,expandedLead:Boolean(expanded)});
     if(sourceDesk(source)==='tech')x.category='tech';else if(sourceDesk(source)==='international'&&!['tech','market','economy','health','environment','sports','entertainment'].includes(x.category))x.category='international';
     await event(env,runId,'विश्लेषक','analyze','दाबी, त्यसको आधार र छुटेको सन्दर्भ केलाइयो।',{confidence:x.confidence});
     const editorialIssues=[];
@@ -172,7 +175,7 @@ async function handleAnalyze(env,job){
     await event(env,runId,'सम्पादक',publishable?'publish':'hold',publishable?'विश्लेषण प्रकाशित भयो।':'सम्पादकीय परीक्षण पूरा नभएकाले सामग्री समीक्षाका लागि रोकियो।',{storyId:id,editorialIssues});
     await env.DB.prepare('UPDATE agent_runs SET story_id=?2,artifact_id=?2 WHERE id=?1').bind(runId,id).run();
     await completeInvocation(env,operationKey);
-    const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:NEWS_PLAN,subjectId:article.id,artifactId:id,status,route:x._route,execution:x._receipt,sourceHashes:related.map(r=>r.content_hash)});
+    const receipt=await sealExecutionReceipt(env,{runId,operationKey,version:AGENT_VERSION,plan:NEWS_PLAN,subjectId:article.id,artifactId:id,status,route:x._route,execution:x._receipt,sourceHashes:[...related.map(r=>r.content_hash),...(sourceContextHash?[sourceContextHash]:[])]});
     await event(env,runId,'सम्पादक','receipt','प्रकाशन निर्णयको सामग्री-रहित execution receipt सील गरियो।',{receiptPin:receipt.receiptPin});
     await finishRun(env,runId,'succeeded',{provider:x._route.provider,model:x._route.model,requests:x._receipt?.modelCalls||1});if(publishable){await env.DB.prepare("UPDATE stories SET status='published',published_at=?2 WHERE id=?1").bind(id,published).run();await enqueue(env,{type:'story_snapshot',id})}
   }catch(e){if(operationKey)await markInvocationUnknown(env,operationKey).catch(()=>{});if(e?.code!=='NEWSROOM_DEFER')await env.DB.prepare("UPDATE raw_articles SET status='error' WHERE id=?1").bind(job.articleId).run().catch(()=>{});await finishRun(env,runId,'failed',{error:String(e?.message||e).slice(0,500),provider:env.__trace?.at(-1)?.provider,model:env.__trace?.at(-1)?.model,requests:env.__trace?.length||0});throw e}
