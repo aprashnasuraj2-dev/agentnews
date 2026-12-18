@@ -59,7 +59,7 @@ export function ArenaExperience({storyId}:{storyId?:string}){
  {request==='done'&&!cached&&<p role="status">{ne?'अर्को मिल्दो अभिलेख भेटिएन।':'No other matching record was found.'}</p>}
  </div>
  <section className={styles.scene}><h2>{ne?'समाचारकक्षको चित्रण':'Illustrated newsroom'}</h2>
- <p>{ne?'यो चरिकोटको प्रेरणामा बनाइएको सांकेतिक दृश्य हो। यसले माथिको वास्तविक अभिलेखलाई चलाउँदैन।':'This optional Charikot-inspired scene is an illustration, separate from the published record above.'}</p>
+ <p>{ne?'सांकेतिक दृश्य':'Illustration'}</p>
  <button type="button" aria-expanded={opened} onClick={()=>setOpened(v=>!v)}>{opened?(ne?'चित्रण रोक्नुहोस्':'Close and pause illustration'):(ne?'चित्रण खोल्नुहोस्':'Open the illustration')}</button>
  {opened&&<Suspense fallback={null}><Floor ne={ne} mini/></Suspense>}
  </section>
