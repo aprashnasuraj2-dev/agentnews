@@ -518,5 +518,6 @@ CREATE TABLE IF NOT EXISTS morning_thoughts (
   provider TEXT,
   model TEXT,
   published_at INTEGER,
-  snapshot_at INTEGER
+  snapshot_at INTEGER,
+  editorially_revised INTEGER NOT NULL DEFAULT 0
 );
