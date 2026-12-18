@@ -1,0 +1,8 @@
+.record{margin:1.1rem 0;padding:.9rem 1rem;border:1px solid var(--line);border-inline-start:3px solid currentColor;border-radius:.4rem;overflow-wrap:anywhere}
+.record header{display:flex;align-items:baseline;flex-wrap:wrap;gap:.35rem .65rem}
+.record h3,.record p,.record dl{margin:0}
+.record dl>div,.record ul{margin:.55rem 0 0}
+.record dt{font-weight:700}
+.record dd{margin:.15rem 0}
+.record ul{padding-inline-start:1.25rem}
+.record a{text-decoration:underline;text-underline-offset:.18em}

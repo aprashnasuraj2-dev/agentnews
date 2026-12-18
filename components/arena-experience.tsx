@@ -6,6 +6,7 @@ import {getArenaTrace,restoreArenaTraces,subscribeArenaTrace,type ArenaTrace} fr
 import exemplar from '@/lib/arena-exemplar.json';
 import {shortStoryPath} from '@/lib/social-preview.js';
 import {useEdition} from './preferences';
+import {EditorialReviewRecord} from './editorial-handoff';
 import {NewsroomShare} from './story-share';
 import styles from './arena-experience.module.css';
 
@@ -16,9 +17,9 @@ const subscribeMotion=(fn:()=>void)=>{const media=window.matchMedia(motionQuery)
 const readMotion=()=>window.matchMedia(motionQuery).matches;
 function published(trace:ArenaTrace|null){
  if(!trace?.headline||!/^story_[a-f0-9]{20}$/.test(trace.storyId))return null;
- const events=trace.events.filter(event=>!event.demo).sort((a,b)=>a.id-b.id);
+ const events=trace.events.filter(event=>!event.demo&&(trace.handoff||event.kind!=='critique')).sort((a,b)=>a.id-b.id);
  const end=events.findLastIndex(e=>e.stage==='publish');
- return end>=0?{...trace,events:events.slice(0,end+1)}:null;
+ return end>=0?{...trace,events:events.slice(0,end+1)}:trace.handoff?{...trace,events:[]}:null;
 }
 function RecordedStory({trace}:{trace:ArenaTrace}){
  const {lang}=useEdition(),ne=lang==='ne',reduced=useSyncExternalStore(subscribeMotion,readMotion,()=>true);
@@ -32,6 +33,8 @@ function RecordedStory({trace}:{trace:ArenaTrace}){
   <h2 lang="ne">{trace.headline}</h2>
   <p>{ne?'यी चरण प्रकाशित समाचारको सार्वजनिक अभिलेखबाट आएका हुन्। यो प्रत्यक्ष प्रसारण होइन।':'These steps come from the story’s public record. This is not a live feed.'}</p>
   <p><Link prefetch={false} href={shortStoryPath({id:trace.storyId},lang)}>{ne?'प्रकाशित समाचार पढ्नुहोस्':'Read the published article'} →</Link></p>
+  <EditorialReviewRecord handoff={trace.handoff}/>
+  {!!total&&<>
   <ol aria-label={ne?'अभिलेखित चरण':'Recorded steps'} className={styles.steps}>{trace.events.map((e,i)=><li key={e.id}><button type="button" aria-current={i===step?'step':undefined} onClick={()=>go(i)}>{i+1}. {name(e.agent)}</button></li>)}</ol>
   <div className={styles.active}><p>{step>0&&trace.events[step-1].agent!==active.agent?name(trace.events[step-1].agent)+' → ':''}<strong>{name(active.agent)}</strong> · {step+1}/{total}</p><p lang="ne">{active.message.ne}</p></div>
   <div className={styles.controls}>
@@ -40,6 +43,7 @@ function RecordedStory({trace}:{trace:ArenaTrace}){
    <button type="button" disabled={step===total-1} onClick={()=>go(step+1)}>{ne?'अर्को':'Next'}</button>
   </div>
   <details open={reduced||undefined}><summary>{ne?'सम्पूर्ण अभिलेख पढ्नुहोस्':'Read the complete transcript'}</summary><ol>{trace.events.map(e=><li key={e.id}><strong>{name(e.agent)}</strong> · <span lang="ne">{e.message.ne}</span></li>)}</ol></details>
+  </>}
  </section>;
 }
 export function ArenaExperience({storyId}:{storyId?:string}){

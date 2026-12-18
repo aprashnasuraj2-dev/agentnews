@@ -17,7 +17,7 @@ export async function onRequest(context){
   else if(parts[0]==='poem'&&parts[1])key='poem:'+decodeURIComponent(parts.slice(1).join('/'));
   else if(parts[0]==='story'&&parts[1])key='story:'+normalizeStoryId(decodeURIComponent(parts.slice(1).join('/')));
   if(!key)return new Response(JSON.stringify({ok:false,error:'not found'}),{status:404,headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=60'}});
-  const cacheKey=new Request(new URL(context.request.url).origin+'/api/public/'+parts.map(encodeURIComponent).join('/')+'?presentation=reader-v3');
+  const cacheKey=new Request(new URL(context.request.url).origin+'/api/public/'+parts.map(encodeURIComponent).join('/')+'?presentation=reader-v4');
   if(context.request.method==='GET'){const hit=await caches.default.match(cacheKey);if(hit)return hit;}
   const value=await context.env.PUBLIC_CACHE.get(key);
   if(!value)return new Response(JSON.stringify({ok:false,error:'snapshot not found'}),{status:404,headers:{'content-type':'application/json; charset=utf-8','cache-control':'public,max-age=30'}});
