@@ -20,6 +20,7 @@ test('a reviewed analysis shows the recorded change in its reader and Arena with
  await expect(record.getByText(draft.editorial_handoff.change_ne)).toBeVisible();
  await expect(record.getByText(draft.editorial_handoff.uncertainty_ne)).toBeVisible();
  await expect(record.getByRole('link',{name:/प्रस्ताव अभिलेख/})).toHaveAttribute('href','https://example.org/proposal');
+ await page.getByRole('button',{name:'Details',exact:true}).click();
  await page.getByRole('link',{name:/View newsroom activity/}).click();
  await expect(page.getByRole('region',{name:'Editorial review record'}).getByText(draft.editorial_handoff.change_ne)).toBeVisible();
  await expect(page.getByRole('heading',{name:'Illustrated newsroom'})).toBeVisible();
@@ -34,6 +35,8 @@ test('an older brief hides empty claims and never invents a critic review',async
  await expect(reader.getByText('Brief',{exact:true})).toBeVisible();
  await expect(reader.getByRole('heading',{name:'The report'})).toBeVisible();
  await expect(reader.locator('#story-analysis,#story-facts-section')).toHaveCount(0);
+ await expect(reader.getByText('No separate editorial review is recorded for this story.')).toBeHidden();
+ await reader.getByRole('button',{name:'Details',exact:true}).click();
  await expect(reader.getByText('No separate editorial review is recorded for this story.')).toBeVisible();
  await reader.getByRole('link',{name:/View newsroom activity/}).click();
  await expect(page.getByText('No separate editorial review is recorded for this story.')).toBeVisible();
