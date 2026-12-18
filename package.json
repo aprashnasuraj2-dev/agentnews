@@ -38,5 +38,8 @@
     "tsx": "4.20.6",
     "@playwright/test": "1.66.0",
     "@axe-core/playwright": "4.14.1"
+  },
+  "overrides": {
+    "playwright-core": "1.66.0"
   }
 }

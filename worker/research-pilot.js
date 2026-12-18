@@ -1,4 +1,5 @@
 import {infer} from './providers.js';
+import {continuationId,runResearchContinuation} from './research-continuation.js';
 
 // One private queue, one resumable research project. No artifact is exposed by this module.
 const ID='nepal-futures-2026-12', WINDOW=10800;
@@ -32,9 +33,9 @@ export function readIteration(value){
  const nextEvidence=String(fields.NEXT_EVIDENCE||'').toUpperCase();
  return {kind:(kind==='chapter'||kind==='revision')&&!section?'research':kind,section,memo:String(fields.MEMO||body).slice(0,850),body:body.trim()||raw,nextEvidence:Object.hasOwn(measures,nextEvidence)?nextEvidence:''};
 }
-async function acquireEvidence(env,code){
+async function acquireEvidence(env,code,runId=ID){
  if(!Object.hasOwn(measures,code))return;
- const cached=await env.DB.prepare('SELECT 1 AS have FROM research_pilot_evidence WHERE run_id=?1 AND code=?2').bind(ID,code).first();
+ const cached=await env.DB.prepare('SELECT 1 AS have FROM research_pilot_evidence WHERE run_id=?1 AND code=?2').bind(runId,code).first();
  if(cached)return;
  const url=routeUrl(code);
  const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(12000)});
@@ -42,7 +43,7 @@ async function acquireEvidence(env,code){
  const payload=await res.json(),raw=Array.isArray(payload?.[1])?payload[1]:[];
  const observations=raw.filter(o=>o?.countryiso3code==='NPL'&&/^20\d\d$/.test(o.date)&&typeof o.value==='number'&&Number.isFinite(o.value)).map(o=>[Number(o.date),Number(o.value.toPrecision(7))]).sort((a,b)=>a[0]-b[0]);
  const data={id:'W-'+code,title:'World Development Indicators: '+measures[code][1],url,observations,note:observations.length?'Dated series, preserve units and metadata. Newest value is not necessarily current.':'No verified numeric observations returned; do not use for numeric claims.'};
- await env.DB.prepare('INSERT OR IGNORE INTO research_pilot_evidence(run_id,code,payload_json,saved_at) VALUES(?1,?2,?3,?4)').bind(ID,code,JSON.stringify(data),now()).run();
+ await env.DB.prepare('INSERT OR IGNORE INTO research_pilot_evidence(run_id,code,payload_json,saved_at) VALUES(?1,?2,?3,?4)').bind(runId,code,JSON.stringify(data),now()).run();
 }
 export function assemblePaper(chapters,synthesis,sources){
  const toPlain=r=>r?.body||'';
@@ -72,6 +73,7 @@ async function finalize(env,row,t){
  await env.DB.prepare("UPDATE research_pilot_runs SET status=?4,paper_md=?5,lease=NULL,lease_until=0 WHERE id=?1 AND phase=?2 AND lease_until<=?3 AND status='working'").bind(ID,row.phase,t,paper?'review_ready':'partial',paper).run();
 }
 export async function runResearchPilot(env,job){
+ if(job.id===continuationId)return runResearchContinuation(env,job,acquireEvidence);
  if(job.id!==ID||!Number.isInteger(job.phase)||job.phase<0)return;
  const t=now();
  const row=await env.DB.prepare('SELECT * FROM research_pilot_runs WHERE id=?1').bind(ID).first();
