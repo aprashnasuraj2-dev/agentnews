@@ -27,7 +27,7 @@ test('editorial gate rejects repeated work, slogans and multiple questions',()=>
  assert.throws(()=>validateMorning({...thought,thought_ne:'जीवन एउटा यात्रा हो। '+thought.thought_ne}),/MORNING_DEPTH/);
 });
 test('one reserved draft remains private before 7 and is published once with its actual model',async()=>{
- const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../worker/migrations/0018_morning_thought.sql',import.meta.url),'utf8'));
+ const db=new DatabaseSync(':memory:');for(const name of ['0018_morning_thought.sql','0019_morning_thought_editorial_credit.sql'])db.exec(readFileSync('worker/migrations/'+name,'utf8'));
  const snapshots=new Map<string,unknown>();let writes=0,calls=0;
  const env={
   DB:{prepare:(sql:string)=>({bind:(...args:Array<string|number>)=>{
@@ -44,10 +44,29 @@ test('one reserved draft remains private before 7 and is published once with its
  assert.equal(await releaseMorning(env,{date},at-1),false);
  assert.equal(await releaseMorning(env,{date},at),true);
  assert.equal(await releaseMorning(env,{date},at+600),false);
- assert.equal(writes,1);
+ assert.equal(writes,2);
+ assert.ok(snapshots.has('public:morning-thought:'+date));
  const published=publicProjection(snapshots.get(MORNING_KEY)).items[0];
  assert.equal(published.editorial_credit,'NVIDIA / nvidia/example-model');
  assert.equal(published.published_at,at);
  assert.equal(published.provider,undefined);
  assert.deepEqual(validateMorning(published),thought);
+});
+
+test('dated permalink keeps today’s text and share metadata separate from the rolling feed',async()=>{
+ // @ts-expect-error Pages Functions JavaScript modules have no .d.ts.
+ const {onRequest}=await import('../functions/thought/[date].js');
+ const item={day:date,id:'morning_20261219',...thought,title_ne:'पहिलो <विचार>',provider:'groq',model:'openai/gpt-oss-120b',published_at:at,editorially_revised:true};
+ const env={PUBLIC_CACHE:{get:async(key:string)=>key==='public:morning-thought:'+date?JSON.stringify({item}):null}};
+ const request=new Request('https://nepaliaiagent.pages.dev/thought/'+date+'/');
+ const out=await onRequest({request,env,params:{date}});
+ const html=await out.text();
+ assert.equal(out.status,200);
+ assert.match(html,/पहिलो &lt;विचार&gt;/);
+ assert.doesNotMatch(html,/पहिलो <विचार>/);
+ assert.match(html,/og:description/);
+ assert.match(html,/facebook\.com\/sharer/);
+ assert.match(html,/wa\.me/);
+ assert.match(html,/सम्पादकीय परिमार्जनसहित/);
+ assert.equal((await onRequest({request,env,params:{date:'2026-12-32'}})).status,404);
 });

@@ -31,7 +31,7 @@ export function validateMorning(input,recent=[]){
   return s.replace(/ +/g,' ');
  };
  const title_ne=clean('title_ne',7,100),thought_ne=clean('thought_ne',110,780),question_ne=clean('question_ne',19,230);
- if(words(thought_ne)<30||words(thought_ne)>100||/[?？]/u.test(thought_ne)||!/^([^?？]+)\?$/u.test(question_ne)||/(?:सकारात्मक सोच|आफ्नो सपना पछ्याउनुहोस्|जीवन एउटा यात्रा|प्रेरणादायी उद्धरण)/u.test(thought_ne))throw new Error('MORNING_DEPTH');
+ if(!/[।]$/u.test(thought_ne)||/^के तपाईंले कहिल्यै/u.test(question_ne)||words(thought_ne)<30||words(thought_ne)>100||/[?？]/u.test(thought_ne)||!/^([^?？]+)\?$/u.test(question_ne)||/(?:सकारात्मक सोच|आफ्नो सपना पछ्याउनुहोस्|जीवन एउटा यात्रा|प्रेरणादायी उद्धरण)/u.test(thought_ne))throw new Error('MORNING_DEPTH');
  const own=phrases(thought_ne);
  for(const r of recent){
   const prior=phrases(r.thought_ne);
@@ -56,14 +56,19 @@ export async function releaseMorning(env,{date},t=sec()){
  await env.DB.prepare("UPDATE morning_thoughts SET state='published',published_at=?2 WHERE day=?1 AND state='ready'").bind(date,t).run();
  const row=await env.DB.prepare("SELECT state,snapshot_at FROM morning_thoughts WHERE day=?1").bind(date).first();
  if(row?.state!=='published'||row.snapshot_at!==null)return false;
- const {results:items}=await env.DB.prepare("SELECT day,title_ne,thought_ne,question_ne,provider,model,published_at FROM morning_thoughts WHERE state='published' ORDER BY day DESC LIMIT 8").all();
- await env.PUBLIC_CACHE.put(MORNING_KEY,JSON.stringify({ok:true,items:items.map(v=>({...v,id:'morning_'+v.day.replaceAll('-','')}))}));
+ const {results:items}=await env.DB.prepare("SELECT day,title_ne,thought_ne,question_ne,provider,model,published_at,editorially_revised FROM morning_thoughts WHERE state='published' ORDER BY day DESC LIMIT 8").all();
+ const publicItems=items.map(v=>({...v,editorially_revised:Boolean(v.editorially_revised),id:'morning_'+v.day.replaceAll('-','')}));
+ const item=publicItems.find(v=>v.day===date);
+ if(!item)throw new Error('MORNING_SNAPSHOT_ROW_MISSING');
+ // The dated post survives the rolling homepage archive. No additional read on the homepage.
+ await env.PUBLIC_CACHE.put('public:morning-thought:'+date,JSON.stringify({item}));
+ await env.PUBLIC_CACHE.put(MORNING_KEY,JSON.stringify({ok:true,items:publicItems}));
  await env.DB.prepare("UPDATE morning_thoughts SET snapshot_at=?2 WHERE day=?1 AND snapshot_at IS NULL").bind(date,t).run();
  return true;
 }
 async function draftMorning(env,date,recent){
  const ordinal=Math.floor(Date.parse(date)/86400000);
- const prompt='बिहानको विचारका लागि स्वाभाविक नेपालीमा सानो मौलिक चिन्तन लेख्नुहोस्। एउटा देख्न वा छुन मिल्ने दैनिकीको दृश्य रोज्नुहोस्। त्यसमा लुकेको मान्यता देखाउनुहोस् र अर्को पक्ष किन उचित हुन सक्छ भन्ने एउटा मोड दिनुहोस्। उपदेश, प्रेरक नारा, सामान्य सुविचार, ठूलो दाबी, तथ्याङ्क, उद्धरण, व्यक्तिका नाम, URL, Markdown र बनावटी वास्तविक घटना नलेख्नुहोस्। ४०–८० शब्दको एउटै चिन्तन अनुच्छेद thought_ne मा राख्नुहोस् र त्यहाँ प्रश्न चिह्न नराख्नुहोस्। question_ne मा पाठकले आफ्नो अनुभवमा लगेर सोच्न मिल्ने एउटा खुला, ठोस, अनुत्तरित प्रश्न लेख्नुहोस् र ? मा टुङ्ग्याउनुहोस्। शीर्षक छोटो, स्पष्ट र दृश्यसँग जोडिएको होस्। सबै नेपाली देवनागरीमा। JSON मात्र: title_ne, thought_ne, question_ne।';
+ const prompt='बिहानको विचारका लागि स्वाभाविक नेपालीमा सानो मौलिक चिन्तन लेख्नुहोस्। दैनिकीको एउटा ठोस दृश्यबाटै सुरु गर्नुहोस्: काम, वस्तु वा बोलिएको शब्द। पाठकले स्वाभाविक ठानेको नियमलाई अर्को पात्रको आँखाबाट उल्ट्याउनुहोस्। दुई पक्षमध्ये सजिलो उत्तर नछान्नुहोस्। कुनै निरपेक्ष निष्कर्ष नभई कुन मान्यता बदलिएर के देखियो भन्ने खुलोस्। लेखिसकेपछि मनमै फेरि पढ्नुहोस्: अमूर्त संज्ञा, अनुवादको भाषा, अनावश्यक विशेषण र पाठकलाई के सोच्ने भनेर निर्देशन काट्नुहोस्। अनुच्छेद पूर्णविराम । मा टुङ्ग्याउनुहोस्। उपदेश, प्रेरक नारा, सामान्य सुविचार, ठूलो दाबी, तथ्याङ्क, उद्धरण, व्यक्तिका नाम, URL, Markdown र बनावटी वास्तविक घटना नलेख्नुहोस्। ४०–८० शब्दको एउटै चिन्तन अनुच्छेद thought_ne मा राख्नुहोस् र त्यहाँ प्रश्न चिह्न नराख्नुहोस्। question_ne मा त्यही दृश्यकै अप्ठ्यारो निर्णय सम्झाउने र हो वा होइन मात्रै भनेर टार्न नमिल्ने एउटा खुला, ठोस प्रश्न लेख्नुहोस् र ? मा टुङ्ग्याउनुहोस्। शीर्षक छोटो, स्पष्ट र दृश्यसँग जोडिएको होस्। सबै नेपाली देवनागरीमा। JSON मात्र: title_ne, thought_ne, question_ne।';
  const messages=[{role:'system',content:prompt},{role:'user',content:JSON.stringify({angle:angles[ordinal%angles.length],avoid:recent.slice(0,5).map(r=>r.title_ne)})}];
  const validate=raw=>validateMorning(parseJsonObject(raw),recent);
  const r=await runAgent({...env,MAX_ROUTE_ATTEMPTS:'1'},{messages,validate,jsonSchema:schema,tools:[],purpose:'morning_thought',temperature:.55,maxTokens:2200,limits:{maxModelCalls:1,maxTotalCalls:1,maxSteps:1,timeoutMs:100000}});

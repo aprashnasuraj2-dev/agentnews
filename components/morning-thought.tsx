@@ -1,17 +1,40 @@
 'use client';
-import {useCallback} from 'react';
+import {useCallback,useState} from 'react';
 import {useEdition} from './preferences';
 import {useResource} from './resource';
 import {numeral} from '@/lib/i18n';
 import {text as t} from '@/lib/types';
 import styles from './morning-thought.module.css';
 
-type Thought = {id:string;day:string;title_ne:string;thought_ne:string;question_ne:string;published_at:number;editorial_credit?:string};
+type Thought = {id:string;day:string;title_ne:string;thought_ne:string;question_ne:string;published_at:number;editorial_credit?:string;editorially_revised?:boolean};
 const isEmpty=(items:Thought[])=>items.length===0;
 function isThought(value:unknown):value is Thought{
   if(!value||typeof value!=='object')return false;
   const x=value as Partial<Thought>;
-  return typeof x.id==='string'&&/^morning_\d{8}$/.test(x.id)&&typeof x.day==='string'&&typeof x.title_ne==='string'&&typeof x.thought_ne==='string'&&typeof x.question_ne==='string'&&typeof x.published_at==='number'&&Number.isFinite(x.published_at);
+  return typeof x.id==='string'&&/^morning_\d{8}$/.test(x.id)&&typeof x.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x.day)&&typeof x.title_ne==='string'&&typeof x.thought_ne==='string'&&typeof x.question_ne==='string'&&typeof x.published_at==='number'&&Number.isFinite(x.published_at);
+}
+function ShareThought({item}:{item:Thought}){
+  const {t:tr}=useEdition();
+  const [state,setState]=useState<'idle'|'copied'|'manual'>('idle');
+  const href='/thought/'+item.day+'/';
+  const url='https://nepaliaiagent.pages.dev'+href;
+  const copy=async()=>{
+    try{await navigator.clipboard.writeText(url);setState('copied')}catch{setState('manual')}
+  };
+  const share=async()=>{
+    if(typeof navigator.share!=='function'){await copy();return;}
+    try{await navigator.share({title:item.title_ne,text:item.question_ne,url});setState('idle')}
+    catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))await copy()}
+  };
+  return <>
+    <div className={styles.share}>
+      <a href={href}>{tr(t('यो विचारको पृष्ठ','Open this reflection'))}</a>
+      <button className="outline" type="button" onClick={share}>{tr(t('साझा गर्नुहोस्','Share'))}</button>
+      <button className="outline" type="button" onClick={copy}>{tr(t('लिङ्क प्रतिलिपि','Copy link'))}</button>
+    </div>
+    {state==='copied'&&<p className={styles.meta} role="status">{tr(t('लिङ्क प्रतिलिपि भयो।','Link copied.'))}</p>}
+    {state==='manual'&&<label className={styles.manual}>{tr(t('यो लिङ्क छानेर प्रतिलिपि गर्नुहोस्।','Select this link to copy it.'))}<input type="url" readOnly value={url} onFocus={e=>e.currentTarget.select()}/></label>}
+  </>;
 }
 export function MorningThought(){
   const {lang,t:tr,pref}=useEdition();
@@ -32,7 +55,8 @@ export function MorningThought(){
       {heading&&<h3 lang="ne">{item.title_ne}</h3>}
       <p lang="ne">{item.thought_ne}</p>
       <p className={styles.question} lang="ne">{item.question_ne}</p>
-      <p className={styles.meta}><time dateTime={published.toISOString()}>{numeral(stamp.format(published),pref.neDigits)} {tr(t('नेपाल समय','Nepal time'))}</time>{typeof item.editorial_credit==='string'&&<span>{item.editorial_credit}</span>}</p>
+      <p className={styles.meta}><time dateTime={published.toISOString()}>{numeral(stamp.format(published),pref.neDigits)} {tr(t('नेपाल समय','Nepal time'))}</time>{typeof item.editorial_credit==='string'&&<span>{item.editorial_credit}</span>}{item.editorially_revised&&<span>{tr(t('सम्पादकीय परिमार्जनसहित','Editorially revised'))}</span>}</p>
+      <ShareThought key={item.id} item={item}/>
     </>;
   };
   return <section id="morning-thought" className={styles.shelf} aria-labelledby="morning-thought-heading">
