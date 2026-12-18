@@ -6,6 +6,7 @@ import {useCallback,useEffect,useReducer} from 'react';
 import {useEdition} from './preferences';
 import {HOMEPAGE_LEAD_MAX_AGE_MS,newspaperFrontPage} from '@/lib/news-edition';
 import {socialImagePath} from '@/lib/social-preview.js';
+import {editorialFormatLabel} from '@/lib/editorial-handoff';
 import {formatNepalPublication} from '@/lib/article-meta';
 import {PoemHome} from './literature';
 import {HomeArena} from './home-arena';
@@ -42,9 +43,9 @@ function HeadlineList({items}:{items:Story[]}){
 }
 function Lead({story,first=false}:{story:Story;first?:boolean}){
   const {t:tr}=useEdition();
-  const outlet=story.sources[0]?.outletName;
+  const outlet=story.sources[0]?.outletName,format=editorialFormatLabel(story.editorialFormat);
   return <article data-story={story.id} className={styles.lead}>
-    <p className={styles.leadKicker}>{tr(labels[story.category])}{story.scope==='cross-border'?' · '+tr(t('नेपाल–विश्व','Nepal–world')):''}</p>
+    <p className={styles.leadKicker}>{tr(labels[story.category])}{format?' · '+tr(format):''}{story.scope==='cross-border'?' · '+tr(t('नेपाल–विश्व','Nepal–world')):''}</p>
     <h3><StoryHeadline story={story}/></h3>
     <p className={styles.leadSummary} lang="ne">{story.summary.ne}</p>
     <p className={styles.leadMeta}>{outlet&&<span>{outlet}</span>}{outlet&&<span aria-hidden="true">·</span>}<StoryDate story={story}/></p>

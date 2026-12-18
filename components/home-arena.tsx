@@ -1,11 +1,19 @@
 'use client';
 
-import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {getArenaTrace,restoreArenaTraces,subscribeArenaTrace} from '@/lib/arena-cache';
+import {useEdition} from './preferences';
+import {EditorialReviewRecord} from './editorial-handoff';
+import {shortStoryPath} from '@/lib/social-preview.js';
+import Link from 'next/link';
 import styles from './home-arena.module.css';
 
+const lastTrace=()=>getArenaTrace();
 const Frame=lazy(()=>import('./agent-arena-frame').then(module=>({default:module.AgentArenaFrame})));
 
 export function HomeArena(){
+ const {lang}=useEdition(),trace=useSyncExternalStore(subscribeArenaTrace,lastTrace,()=>null);
+ useEffect(()=>{restoreArenaTraces()},[]);
  const viewport=useRef<HTMLDivElement>(null);
  const [near,setNear]=useState(false);
  useEffect(()=>{
@@ -26,5 +34,6 @@ export function HomeArena(){
   <div ref={viewport} className={styles.stage} data-arena-preview={near?'visible':'deferred'}>
    {near?<Suspense fallback={placeholder}><Frame/></Suspense>:placeholder}
   </div>
+  {trace?.handoff&&trace.headline&&<div><p>{lang==='ne'?'चित्रणबाट अलग, प्रकाशित समाचारको अभिलेख:':'Published record, separate from the illustration:'} <Link href={shortStoryPath({id:trace.storyId},lang)} prefetch={false}><span lang="ne">{trace.headline}</span></Link></p><EditorialReviewRecord handoff={trace.handoff}/></div>}
  </section>;
 }

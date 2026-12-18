@@ -5,6 +5,7 @@ import {api} from '@/lib/api';
 import {shortStoryPath} from '@/lib/social-preview.js';
 import {finalRecordedHandoff} from '@/lib/recorded-handoff';
 import {getArenaTrace,subscribeArenaTrace,restoreArenaTraces} from '@/lib/arena-cache';
+import {EditorialReviewRecord} from './editorial-handoff';
 import {NewsroomShare} from './story-share';
 import {useEdition} from './preferences';
 import type {AgentEvent} from '@/lib/types';
@@ -20,10 +21,12 @@ function Glyph({kind}:{kind:string}){const paths:Record<string,string>={inbox:'M
 const agentName=(id:string,ne:boolean)=>{const desk=desks.find(d=>d[0]===id);return desk?desk[ne?1:2]:id};
 function RecordedHandoff({trace,events,headline,mini,storyId}:{trace:ReturnType<typeof getArenaTrace>;events:AgentEvent[];headline?:string;mini:boolean;storyId?:string}){
  const {lang}=useEdition(),ne=lang==='ne';
- const pair=finalRecordedHandoff(events), subject=trace?.storyId||storyId;
+ const legacy=events.filter(e=>trace?.handoff||e.kind!=='critique');
+ const pair=finalRecordedHandoff(legacy), subject=trace?.storyId||storyId;
  const [request,setRequest]=useState<'idle'|'loading'|'done'>('idle');
  const timestamp=trace?.recordedAt?new Date(trace.recordedAt):null;
  const date=timestamp?new Intl.DateTimeFormat(ne?'ne-NP':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kathmandu'}).format(timestamp):null;
+ if(trace?.handoff)return <EditorialReviewRecord handoff={trace.handoff}/>;
  if(!pair)return mini?null:<aside className="newsroom-meta" aria-label={ne?'अभिलेखित कार्य':'Recorded activity'}>
   <p>{ne?'माथिको दृश्य उदाहरण हो, हाल चलिरहेको कामको प्रत्यक्ष प्रसारण होइन।':'The animation is illustrative, not a live feed of work.'}</p>
   <p>{request==='done'?(ne?'यस दृश्यका लागि प्रकाशनको कार्य अभिलेख भेटिएन।':'No published handoff was found for this view.'):(ne?'प्रकाशित कार्यको उपलब्ध अभिलेख हेर्न सक्नुहुन्छ।':'You can check for the latest available published handoff.')}</p>
@@ -34,13 +37,13 @@ function RecordedHandoff({trace,events,headline,mini,storyId}:{trace:ReturnType<
   <p><strong>{agentName(pair.from.agent,ne)} → {agentName(pair.to.agent,ne)}</strong>{date&&<> · <time dateTime={timestamp!.toISOString()}>{date} NPT</time></>}</p>
   {subject&&(headline||trace?.headline)&&<p><Link href={shortStoryPath({id:subject},lang)} prefetch={false}><span lang="ne">{headline||trace?.headline}</span></Link></p>}
   <p>{ne?'प्रकाशित समाचारको अभिलेख हो; माथिको दृश्य प्रत्यक्ष प्रसारण होइन।':'From a published story’s record. The animation above is not live activity.'}</p>
-  {!mini&&<details><summary>{ne?'प्रकाशनसम्मका अभिलेखित चरण':'Recorded steps to publication'}</summary><ol className="newsroom-log">{events.filter(e=>!e.demo&&e.id<=pair.to.id).map(e=><li key={e.id}><strong>{agentName(e.agent,ne)}:</strong> <span lang="ne">{e.message.ne}</span></li>)}</ol></details>}
+  {!mini&&<details><summary>{ne?'प्रकाशनसम्मका अभिलेखित चरण':'Recorded steps to publication'}</summary><ol className="newsroom-log">{legacy.filter(e=>!e.demo&&e.id<=pair.to.id).map(e=><li key={e.id}><strong>{agentName(e.agent,ne)}:</strong> <span lang="ne">{e.message.ne}</span></li>)}</ol></details>}
  </aside>;
 }
 export function NewsroomActivity({mini=false,events,headline,storyId}:{mini?:boolean;events?:AgentEvent[];headline?:string;storyId?:string}){
  const {lang}=useEdition(),ne=lang==='ne';const read=useCallback(()=>getArenaTrace(storyId),[storyId]);const cached=useSyncExternalStore(subscribeArenaTrace,read,()=>null);
  useEffect(()=>{restoreArenaTraces()},[]);
- const recorded=events?.some(e=>!e.demo)?events:cached?.events||[];
+ const recorded=(events?.some(e=>!e.demo)?events:cached?.events||[]).filter(e=>cached?.handoff||e.kind!=='critique');
  return <section className="newsroom-live" aria-label={ne?'समाचारकक्षको कार्यप्रवाह':'Newsroom activity'}><div className="newsroom-live-head"><div><span className="newsroom-kicker">{ne?'आलोचक · समाचारकक्ष':'Aalochak · Newsroom'}</span><h2>{ne?'ए आई एजेन्ट समाचारकक्ष':'AI Agent Newsroom'}</h2></div></div><NewsroomFloor ne={ne} headline={headline} mini={mini} events={recorded} traceHeadline={headline||cached?.headline} traceTime={cached?.recordedAt}/><RecordedHandoff trace={cached} events={recorded} headline={headline} mini={mini} storyId={storyId}/><NewsroomShare/></section>
 }
 export function RoleSummary({trace,ne}:{trace:CourtStageTrace[];ne:boolean}){return <div className="court-role-summary">{['adhivakta','pratibadi','nyayadhish'].map(id=>{const records=trace.filter(t=>t.agent===id);const d=desks.find(x=>x[0]===id)!;return <div key={id}><Glyph kind="scale"/><strong>{ne?d[1]:d[2]}</strong><small>{records.length?(ne?'तर्क प्रस्तुत':'Arguments recorded'):ne?'विवरण उपलब्ध छैन':'Details unavailable'}</small></div>})}</div>}

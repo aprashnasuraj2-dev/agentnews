@@ -1,4 +1,6 @@
 'use client';
+import {editorialFormatLabel,hasReaderAnalysis} from '@/lib/editorial-handoff';
+import {EditorialReviewRecord} from './editorial-handoff';
 import {formatNepalPublication} from '@/lib/article-meta';
 import {api} from '@/lib/api';
 import {labels,route,ui,numeral} from '@/lib/i18n';
@@ -54,14 +56,15 @@ function ReaderEvidence({story}:{story:Story}){
 }
 function ReaderClaims({story}:{story:Story}){
   const {t}=useEdition();
+  if(!story.claims.length)return null;
   return <section className="reader-section" aria-labelledby="story-facts" id="story-facts-section" tabIndex={-1}><h2 id="story-facts">{t(ui.fact)}</h2>
-    {story.claims.length?<ul className="claims reader-claims">{story.claims.map(claim=>{
+    <ul className="claims reader-claims">{story.claims.map(claim=>{
       const evidenceIds=new Set(claim.sourceIds);
       const links=story.sources.flatMap(source=>{const href=safeReaderSource(source);return href&&evidenceIds.has(source.id)?[{source,href}]:[]}).filter(({href},i,all)=>all.findIndex(x=>x.href===href)===i);
       return <li key={claim.id}><ClaimChip claim={claim}/><p lang="ne">{claim.text.ne}</p><p className="muted" lang="ne">{claim.explanation.ne}</p>
         {links.length?<ul className="reader-claim-links" aria-label={t(text('यो दाबीका प्रमाण','Evidence for this claim'))}>{links.map(({source,href})=><li key={source.id}><a href={href} target="_blank" rel="noopener noreferrer" title={source.headline.ne}>{source.outletName||new URL(href).hostname} ↗</a></li>)}</ul>:<small className="muted">{t(text('यस दाबीका लागि छुट्टै स्रोत लिङ्क अभिलेखमा छैन।','No source link is recorded for this claim.'))}</small>}
       </li>;
-    })}</ul>:<p className="muted">{t(text('यस विश्लेषणमा छुट्टै संरचित दाबी छैन।','No separately structured claims in this analysis.'))}</p>}
+    })}</ul>
   </section>;
 }
 function Related({story}:{story:Story}){
@@ -86,7 +89,7 @@ function Related({story}:{story:Story}){
 function ReaderAnalysis({story}:{story:Story}){
   const {t}=useEdition();
   const body=paragraphs(story.analysis.ne);
-  if(!body.length&&!story.sections?.length)return null;
+  if(!hasReaderAnalysis(story))return null;
   return <section id="story-analysis" tabIndex={-1} aria-labelledby="story-analysis-heading" className="reader-section reader-analysis">
     <p className="reader-kicker">{t(text('सम्पादकीय दृष्टिकोण','Editorial perspective'))}</p>
     <h2 id="story-analysis-heading">{t(ui.analysis)}</h2>
@@ -98,13 +101,14 @@ export function StoryDetail({story}:{story:Story}){
   const {lang,t,pref,record,toggleSave}=useEdition();
   const [simple,setSimple]=useState(false),[feedback,setFeedback]=useState('');
   useEffect(()=>{record(story.id)},[story.id,record]);
-  const hasAnalysis=Boolean(story.analysis.ne.trim()||story.sections?.length);
+  const hasAnalysis=hasReaderAnalysis(story);
+  const format=editorialFormatLabel(story.editorialFormat);
   const hasSources=story.sources.some(source=>safeReaderSource(source));
   return <>
     <article className="article story-reader">
       <header className="reader-header">
         <div className="eyebrow">{t(labels[story.category])} <Demo show={story.demo}/>
-          {story.launch?<span className="status-pill">{t(text('प्रारम्भिक सम्पादकीय','Launch editorial'))}</span>:!story.demo&&<span className="status-pill">{story.editorialFormat==='brief'?t(text('संक्षिप्त खबर','Brief')):story.editorialFormat==='article'?t(text('समाचार र विश्लेषण','Report and analysis')):t(text('प्रकाशित','Published'))}</span>}
+          {story.launch?<span className="status-pill">{t(text('प्रारम्भिक सम्पादकीय','Launch editorial'))}</span>:!story.demo&&<span className="status-pill">{t(format||text('प्रकाशित','Published'))}</span>}
           {(story.corrected||!!story.corrections?.length)&&<span className="status-pill">{t(text('सुधार गरिएको','Corrected'))}</span>}
         </div>
         <h1 lang="ne">{story.headline.ne}</h1>
@@ -127,6 +131,7 @@ export function StoryDetail({story}:{story:Story}){
       <ReaderCorrections story={story}/>
       <figure className="story-hero"><Image src={socialImagePath(story)} width={1200} height={630} alt={t(text('विषयअनुसारको सम्पादकीय चित्र','Topic-specific editorial illustration'))} style={{width:'100%',height:'auto'}}/><figcaption>{t(text('सांकेतिक सम्पादकीय चित्र, घटनाको वास्तविक तस्बिर होइन।','Editorial illustration, not a photograph of the event.'))}</figcaption></figure>
       <ReaderAnalysis story={story}/>
+      {!story.demo&&!story.launch&&<EditorialReviewRecord handoff={story.editorialHandoff}/>}
       {!!story.missing.ne.trim()&&<section className="reader-section" aria-labelledby="story-missing"><h2 id="story-missing">{t(ui.missing)}</h2>{paragraphs(story.missing.ne).map((p,i)=><p key={i} lang="ne">{p}</p>)}</section>}
       {!!story.simple.ne.trim()&&story.simple.ne.trim()!==story.summary.ne.trim()&&<><button className="outline" aria-expanded={simple} onClick={()=>setSimple(!simple)}>{t(text('सरल भाषामा','Explain simply'))}</button>{simple&&<blockquote lang="ne">{story.simple.ne}</blockquote>}</>}
       <ReaderClaims story={story}/>
