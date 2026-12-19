@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "include": [
+    "/thought/*",
+    "/research",
+    "/research/*",
+    "/api/*",
+    "/sitemap.xml",
+    "/ne/story/read",
+    "/ne/story/read/*",
+    "/en/story/read",
+    "/en/story/read/*",
+    "/ne/abstract/read",
+    "/ne/abstract/read/*",
+    "/en/abstract/read",
+    "/en/abstract/read/*",
+    "/n/*",
+    "/e/*",
+    "/l/*",
+    "/f/*",
+    "/ne/story/story_*",
+    "/en/story/story_*"
+  ],
+  "exclude": []
+}
