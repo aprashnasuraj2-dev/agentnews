@@ -274,5 +274,6 @@ test('homepage Agent Arena respects reduced motion without showing playback cont
   await expect(frame.locator('#newsroom')).toHaveAttribute('data-motion','paused');
   await expect(frame.locator('#play,#step,#motion')).toHaveCount(0);
   await expect(frame.locator('#stageChip')).toHaveText('01 / 06');
-  await expect(frame.getByText('दृश्य सिमुलेशन',{exact:true})).toBeVisible();
+  await expect(frame.locator('#modeNote')).toHaveText('· कार्यप्रवाहको झलक');
+  await expect(frame.getByText(/वास्तविक एजेन्ट चलिरहेको प्रमाण|background polling छैन/)).toHaveCount(0);
 });
