@@ -101,15 +101,9 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:1120/690}
 .stage-item.completed .indicator{background:#6fe0bf}
 .stage-item[aria-pressed=true]{border-color:#527e78}
 .stage-item:hover{background:#233a3a}
-.footnote{margin-top:auto;border-top:1px solid #344b4d;padding-top:10px;color:#98ada8;font-size:11px;line-height:1.65}
-.footnote strong{color:#dfd7bd}
-.below{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:13px;color:#8da5a7;font-size:11px;line-height:1.6}
-.below p{margin:0}
-.mode-notice{color:#d5c6a8}
-.mode-notice b{color:#e3c897}
 @media (min-width:1500px){.workspace{grid-template-columns:minmax(0,1fr) 315px}.sidebar{padding:18px}.stage-item{padding:8px}.task-title{font-size:24px}}
 @media (max-width:1050px){.workspace{grid-template-columns:minmax(0,1fr) 245px}.sidebar{padding:11px;gap:11px}.head-controls .pill{display:none}.legend{gap:8px}.stage-item{padding:4px 5px}}
-@media (max-width:800px){.shell{padding:13px 10px 22px}.masthead{flex-wrap:wrap;gap:12px}.head-controls{justify-content:flex-start}.workspace{grid-template-columns:1fr}.sidebar{display:grid;grid-template-columns:1fr 1fr;align-items:start}.inspector-top,.footnote{grid-column:1/-1}.stage-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.stage-item{padding:7px}.stage-item strong{font-size:11px}.stage-item span:last-child{display:inline}.tab{padding:8px 5px;font-size:12px;gap:5px}.stagebar{padding:9px 10px}.footerbar{padding:9px}.control{padding:8px 10px}.legend{font-size:9px}}
+@media (max-width:800px){.shell{padding:13px 10px 22px}.masthead{flex-wrap:wrap;gap:12px}.head-controls{justify-content:flex-start}.workspace{grid-template-columns:1fr}.sidebar{display:grid;grid-template-columns:1fr 1fr;align-items:start}.inspector-top{grid-column:1/-1}.stage-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.stage-item{padding:7px}.stage-item strong{font-size:11px}.stage-item span:last-child{display:inline}.tab{padding:8px 5px;font-size:12px;gap:5px}.stagebar{padding:9px 10px}.footerbar{padding:9px}.control{padding:8px 10px}.legend{font-size:9px}}
 @media (max-width:430px){.sidebar{grid-template-columns:1fr}.stage-list{grid-template-columns:repeat(2,minmax(0,1fr))}.taskcard,.transfer{grid-column:1/-1}.tab-symbol{display:none}.brandmark{width:40px;height:40px}.stagebar small{display:none}.mini-meta{display:none}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;scroll-behavior:auto!important}}
 .arena{box-shadow:0 0 0 1px #65e8cf33,0 0 60px #34d8b926,0 20px 60px #0008}
@@ -142,7 +136,7 @@ html{overflow:hidden}
   <div class="workspace">
     <section id="arena" class="arena" role="tabpanel" aria-labelledby="tab-news">
       <div class="stagebar">
-        <div class="stage-status"><span class="dot"></span><strong id="roomTitle">समाचारकक्ष · सम्पादकीय प्रवाह</strong></div>
+        <div class="stage-status"><span class="dot"></span><strong id="roomTitle">समाचारकक्ष · सम्पादकीय प्रवाह</strong><span id="modeNote">· कार्यप्रवाहको झलक</span></div>
       </div>
       <div class="visual">
         <canvas id="backdrop" width="1120" height="690" aria-hidden="true"></canvas>
@@ -171,12 +165,8 @@ html{overflow:hidden}
         <p class="nextstep" id="handoffDesc"></p>
       </div>
       <div class="stage-list" id="stageList" aria-label="एजेन्टको क्रम"></div>
-      <div class="footnote" id="modeNote"><strong>दृश्य सिमुलेशन</strong> — यो वास्तविक एजेन्ट चलिरहेको प्रमाण होइन। नाम, चाल र डेटा प्रवाह उदाहरणात्मक हुन्; ब्राउजरमै तयार हुन्छन्।</div>
     </aside>
   </div>
-  <footer class="below">
-    <p class="mode-notice"><b>स्थानीय दृश्य</b> · कुनै API अनुरोध, AI inference वा background polling छैन।</p>
-  </footer>
 </main>
 <script>
 /* ==========================================================================
@@ -576,7 +566,7 @@ function syncRoom(){
  document.querySelectorAll('.tab').forEach(el=>{const active=el.dataset.mode===mode;el.setAttribute('aria-selected',String(active));el.tabIndex=active?0:-1});
  $('arena').setAttribute('aria-labelledby','tab-'+mode);
  $('roomTitle').textContent=ROOMS[mode].title;
- $('modeNote').innerHTML=eventMode?'<strong>प्राप्त घटना दृश्य</strong> — उपलब्ध घटना मात्र देखाइन्छ। डेटा कण र अवतार प्रतीकात्मक हुन्; कुनै वास्तविक bandwidth वा inference मापन होइन।':'<strong>दृश्य सिमुलेशन</strong> — यो वास्तविक एजेन्ट चलिरहेको प्रमाण होइन। नाम, चाल र डेटा प्रवाह उदाहरणात्मक हुन्; ब्राउजरमै तयार हुन्छन्।';
+ $('modeNote').textContent=eventMode?'· प्राप्त घटनाहरू':'· कार्यप्रवाहको झलक';
 }
 function advance(){if(eventMode)return;stage=(stage+1)%6;elapsed=0;selected=-1;paintInspector();drawDynamic()}
 function resize(){

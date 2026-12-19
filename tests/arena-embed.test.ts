@@ -12,4 +12,6 @@ test('home arena is self-contained and removes the three playback controls',()=>
  assert.match(agentArenaDocument,/event\.source!==window\.parent/);
  assert.match(agentArenaDocument,/Gemini 2\.5 Flash/);
  assert.match(agentArenaDocument,/DeepSeek-R1/);
+ assert.match(agentArenaDocument,/id="modeNote">· कार्यप्रवाहको झलक<\/span>/);
+ assert.doesNotMatch(agentArenaDocument,/वास्तविक एजेन्ट चलिरहेको प्रमाण|background polling छैन|class="mode-notice"/);
 });
