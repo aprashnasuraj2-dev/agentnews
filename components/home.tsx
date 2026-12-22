@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import {useCallback,useEffect,useReducer} from 'react';
+import {Fragment,useCallback,useEffect,useReducer,type ReactNode} from 'react';
 import {useEdition} from './preferences';
 import {HOMEPAGE_LEAD_MAX_AGE_MS,newspaperFrontPage} from '@/lib/news-edition';
 import {socialImagePath} from '@/lib/social-preview.js';
@@ -80,9 +80,20 @@ export function Home(){
     return ()=>window.clearTimeout(timer);
   },[nextLeadExpiry]);
   const counts=new Map<string,number>();for(const s of page?.items??[])counts.set(s.category,(counts.get(s.category)||0)+1);
+  const design=page?.siteDesign;
+  const blockOrder=(design?.order??['morning','arena','culture','abstract']).filter(id=>id!==design?.hidden);
+  const blocks:Record<string,ReactNode>={morning:<MorningThought/>,arena:<HomeArena/>,culture:<section className={styles.culture} id="edition-culture" aria-label={tr(t('साहित्य र सिर्जना','Literature and creativity'))}>
+      <div className={styles.poem}><PoemHome compact/></div>
+      <aside className={styles.creative} aria-labelledby="creative-edition-heading">
+        <h2 id="creative-edition-heading">{tr(t('सिर्जना','Creative desk'))}</h2>
+        <Link href={route(lang,'fun')}><strong>{tr(ui.fun)}</strong><span>{tr(t('हास्य र आलोचना। समाचार होइन।','Humour and criticism, not news.'))}</span></Link>
+        <Link href={route(lang,'cartoon')}><strong>{tr(ui.cartoon)}</strong><span>{tr(t('चित्रमा सम्पादकीय दृष्टिकोण','An editorial perspective in pictures'))}</span></Link>
+      </aside>
+    </section>,abstract:<AbstractShelf/>};
+  const headingLang=design?.language=== 'ne'||design?.language==='en'?design.language:lang;
   return <div className={styles.home}>
     <header className={styles.edition}>
-      <div className={styles.issue}><span className={styles.kicker}>{tr(t('मुखपृष्ठ','Front page'))}</span><h1>{tr(t('समाचार र विश्लेषण','News and analysis'))}</h1></div>
+      <div className={styles.issue}><span className={styles.kicker}>{tr(t('मुखपृष्ठ','Front page'))}</span><h1 lang={headingLang}>{design?.headline?.[headingLang]??(headingLang==='ne'?'समाचार र विश्लेषण':'News and analysis')}</h1></div>
       <p><span>{tr(t('एआई सम्पादकीय विश्लेषण','Editorial analysis'))}</span> <span aria-hidden="true">·</span> {tr(t('मूल स्रोतसहित','Original sources linked'))}</p>
     </header>
     {!page&&<ResourceView state={state} retry={retry}>{()=>null}</ResourceView>}
@@ -95,18 +106,8 @@ export function Home(){
         {latest.length>0&&<div className={styles.wire}><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></div>}
       </section>)}
     </div>
-    <MorningThought/>
-    <HomeArena/>
+    {blockOrder.map(id=><Fragment key={id}>{blocks[id]}</Fragment>)}
     {edition.other.length>0&&<section className={styles.other} aria-labelledby="edition-other"><h2 id="edition-other">{tr(t('थप खबर','Other headlines'))}</h2><HeadlineList items={edition.other}/></section>}
-    <section className={styles.culture} id="edition-culture" aria-label={tr(t('साहित्य र सिर्जना','Literature and creativity'))}>
-      <div className={styles.poem}><PoemHome compact/></div>
-      <aside className={styles.creative} aria-labelledby="creative-edition-heading">
-        <h2 id="creative-edition-heading">{tr(t('सिर्जना','Creative desk'))}</h2>
-        <Link href={route(lang,'fun')}><strong>{tr(ui.fun)}</strong><span>{tr(t('हास्य र आलोचना। समाचार होइन।','Humour and criticism, not news.'))}</span></Link>
-        <Link href={route(lang,'cartoon')}><strong>{tr(ui.cartoon)}</strong><span>{tr(t('चित्रमा सम्पादकीय दृष्टिकोण','An editorial perspective in pictures'))}</span></Link>
-      </aside>
-    </section>
-    <AbstractShelf/>
     <section className={styles.section} aria-labelledby="browse-edition-heading">
       <header className={styles.deskTitle}><p className={styles.kicker}>{tr(t('डेस्कबाट','From the desks'))}</p><h2 id="browse-edition-heading">{tr(t('समाचारका विषय','News desks'))}</h2></header>
       <ul className={styles.topics}>{edition.desks.map(({category})=><li key={category}><a href={'#desk-'+category}>{tr(labels[category])}</a></li>)}</ul>
