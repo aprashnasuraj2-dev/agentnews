@@ -46,8 +46,10 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   // Repair an interrupted publication before beginning a fresh step.
   await publishWorkshopSnapshot(env,publicWorkshop(state));
   stage='admission';
-  const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace},{
-    purpose:'autonomous_workshop',tools:[],temperature:.5,maxTokens:state.active?.phase==='draft'?1400:650,
+  // Rotate away from recently failed model/provider pairs without spending another call in the same slot.
+  const recent=await env.DB.prepare("SELECT provider,model FROM agent_runs WHERE job_type='autonomous_workshop' AND state='failed' AND request_count>0 AND provider IS NOT NULL AND model IS NOT NULL AND started_at>=?1 ORDER BY started_at DESC LIMIT 8").bind(Math.floor(at/1000)-7200).all();
+  const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace,__routeAvoid:recent.results},{
+    purpose:'autonomous_workshop',tools:[],temperature:.35,maxTokens:state.active?.phase==='draft'?1400:650,
     limits:{maxModelCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:70000,timeoutMs:70000,maxOutputChars:10000},
     messages:prompt(state,actor),
     validate:raw=>{stage='validation';return validateDecision(parseJsonObject(raw),state,actor)}
@@ -65,9 +67,10 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   stage='snapshot';
   await publishWorkshopSnapshot(env,publicWorkshop(next));
   await finishRun(env,run,'succeeded',{provider:result.route?.provider,model:result.route?.model,requests:trace.length});
- }catch{
+ }catch(e){
   const last=trace.at(-1);
-  const code=stage==='admission'?(trace.length?'WORKSHOP_INFERENCE_FAILED':'WORKSHOP_NOT_ADMITTED'):'WORKSHOP_'+stage.toUpperCase();
+  const http=/^provider_http_(\d{3})$/.exec(String(e?.message||''));
+  const code=stage==='admission'?(trace.length?(http?'WORKSHOP_PROVIDER_HTTP_'+http[1]:e?.message==='truncated_model_output'?'WORKSHOP_TRUNCATED':'WORKSHOP_INFERENCE_FAILED'):'WORKSHOP_NOT_ADMITTED'):'WORKSHOP_'+stage.toUpperCase();
   await finishRun(env,run,'failed',{error:code,provider:last?.provider,model:last?.model,requests:trace.length});
  }
 }
