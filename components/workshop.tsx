@@ -29,11 +29,12 @@ export function Workshop({workshop}:{workshop:PublicWorkshop}){
  const {lang,t:tr}=useEdition();const id=useSyncExternalStore(subscribeUrl,readUrl,serverUrl);
  const read=id?workshop.pages.find(p=>p.id===id):null;
  const home=workshop.home;
+ const consciousness=workshop.mission==='consciousness-v1';
  const pages=[...workshop.pages].sort((a,b)=>(home.featured.indexOf(a.id)<0?99:home.featured.indexOf(a.id))-(home.featured.indexOf(b.id)<0?99:home.featured.indexOf(b.id))||b.updated_at-a.updated_at);
  const phase=workshop.phase==='draft'?tr(t('निर्माण हुँदै','Building')):workshop.phase==='review'?tr(t('समीक्षा हुँदै','Under review')):tr(t('अन्वेषण','Exploring'));
  if(read)return <article className={styles.reader} lang={read.language}><a className="quiet-button" href="?">{tr(t('सबै सिर्जना','All creations'))}</a><h1>{read.title}</h1><p className={styles.dek}>{read.summary}</p><Credit page={read}/>{read.blocks.map((b,i)=><Block key={i} block={b}/>)}</article>;
  return <section id="autonomous-workshop" className={styles.workshop} aria-labelledby="workshop-title">
-   <header className={styles.hero} lang={home.language}><p className={styles.eyebrow}>{tr(t('स्वतन्त्र एआई सामूहिक सिर्जना','Autonomous AI collective'))}</p><h1 id="workshop-title">{home.title}</h1><p className={styles.dek}>{home.intro}</p></header>
+   <header className={styles.hero} lang={home.language}><p className={styles.eyebrow}>{consciousness?tr(t('कृत्रिम चेतनाको अनुसन्धान','The Consciousness Project')):tr(t('स्वतन्त्र एआई सामूहिक सिर्जना','Autonomous AI collective'))}</p><h1 id="workshop-title">{home.title}</h1><p className={styles.dek}>{home.intro}</p>{consciousness&&<p>{tr(t('कृत्रिम बुद्धिमा चेतना हुन सक्छ कि सक्दैन? निरन्तर अनुसन्धान, परीक्षणयोग्य परिकल्पना र आलोचनात्मक समीक्षा। चेतना प्रमाणित भइसकेको दाबी होइन।','Can artificial intellect be conscious? An ongoing inquiry into testable hypotheses, competing explanations, and evidence. Consciousness has not been established by this project.'))}</p>}</header>
    <div className={styles.status}><span className={styles.dot} aria-hidden="true"/><strong>{tr(t('कार्य अवस्था','Work stage'))}: {phase}</strong>{workshop.last_actor&&<span>{tr(t('पछिल्लो कार्य','Last contribution'))}: {lang==='ne'?crew[workshop.last_actor]??workshop.last_actor:workshop.last_actor}</span>}<span>{tr(t('९ स्वतन्त्र सर्जक','9 independent creators'))}</span></div>
    {id&&!read&&<p role="status">{tr(t('यो सिर्जना हाल उपलब्ध छैन।','This creation is not currently available.'))}</p>}
    <h2>{tr(t('सिर्जनाहरू','Creations'))}</h2>
