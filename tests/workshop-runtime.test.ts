@@ -22,18 +22,20 @@ test('scheduled model steps checkpoint across new invocations and publish only a
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+10*60000;
  const outputs=[
   {action:'create',slug:'original-tool',goal:'Build an independent learning tool',memory:'Idea selected'},
-  {action:'draft',memory:'Draft completed',page:{title:'A measuring tool',summary:'A simple interactive conversion for length in metres.',language:'en',blocks:[{kind:'paragraph',text:'There are one hundred centimetres in one metre.'},{kind:'converter',title:'Convert',factor:100,from:'m',to:'cm'}]}},
-  {action:'review',verdict:'approve',memory:'Verified the conversion'}
+  {action:'draft',complete:false,memory:'Draft started',page:{title:'A measuring tool',summary:'A simple interactive conversion for length in metres.',language:'en',blocks:[{kind:'paragraph',text:'There are one hundred centimetres in one metre.'},{kind:'converter',title:'Convert',factor:100,from:'m',to:'cm'}]}},
+  {action:'append',complete:true,blocks:[{kind:'paragraph',text:'Define a question.'},{kind:'paragraph',text:'Compare rival explanations.'},{kind:'paragraph',text:'A proposed test is not an observed result.'}],memory:'Completed draft'},
+  {action:'review',verdict:'approve',memory:'Verified the argument'}
  ];
  type Scopes={MAX_ROUTE_ATTEMPTS:string;__trace:{provider:string;model:string}[]};
- type Options={tools:unknown[];validate:(raw:string)=>unknown};
- const fake=async(scope:Scopes,options:Options)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(options.tools,[]);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());options.validate(text);return {text,route:{provider:'mock',model:'test'}}};
+ type Options={tools:unknown[];messages:{role:string;content:string}[];validate:(raw:string)=>unknown};
+ const fake=async(scope:Scopes,options:Options)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(options.tools,[]);assert.match(options.messages[0].content,/shared mission is to seek credible evidence/);assert.match(options.messages[0].content,/never presume the answer/);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());options.validate(text);return {text,route:{provider:'mock',model:'test'}}};
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.runs.length,1);
- await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
- await workshopTick(h.env,slot+600000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
+ await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot+600000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot+900000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
  assert.equal(h.db.prepare('SELECT COUNT(*) n FROM autonomous_workshop_revisions').get()?.n,1);
- assert.equal(h.runs.filter(r=>r.state==='succeeded'&&r.extra.requests===1).length,3);
+ assert.equal(h.runs.filter(r=>r.state==='succeeded'&&r.extra.requests===1).length,4);
 });
 test('quota refusal is recorded as zero requests and leaves project state intact',async()=>{
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+40*60000;
