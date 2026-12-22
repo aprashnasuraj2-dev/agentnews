@@ -420,7 +420,7 @@ export default{
       const h=new Headers(response.headers);for(const [k,v] of Object.entries(cors(request,env)))h.set(k,v);return new Response(response.body,{status:response.status,headers:h});
     }catch(e){console.error('request_error',String(e?.stack||e));return err('internal error',500)}
   },
-  async scheduled(controller,env,ctx){const at=controller.scheduledTime;if(new Date(at).getUTCHours()===6&&new Date(at).getUTCMinutes()===35)ctx.waitUntil(evolveSiteDesign(env,at,{lock,startRun,finishRun}));ctx.waitUntil(handleTick(env,{scheduledAt:at}));const morning=morningTick(at);if(morning&&env.MORNING_THOUGHT_ENABLED!=='false'){ctx.waitUntil(morning.type==='morning_release'?releaseMorning(env,morning):at%3600000===900000?releaseMorning(env,morning).then(done=>done?undefined:env.JOBS.send(morning)):env.JOBS.send(morning));}},
+  async scheduled(controller,env,ctx){const at=controller.scheduledTime;if((new Date(at).getUTCHours()===6&&new Date(at).getUTCMinutes()===35)||new Date(at).toISOString().slice(0,16)==='2026-12-22T02:15')ctx.waitUntil(evolveSiteDesign(env,at,{lock,startRun,finishRun}));ctx.waitUntil(handleTick(env,{scheduledAt:at}));const morning=morningTick(at);if(morning&&env.MORNING_THOUGHT_ENABLED!=='false'){ctx.waitUntil(morning.type==='morning_release'?releaseMorning(env,morning):at%3600000===900000?releaseMorning(env,morning).then(done=>done?undefined:env.JOBS.send(morning)):env.JOBS.send(morning));}},
   async queue(batch,env){
     for(const message of batch.messages){try{await consume(env,message.body);message.ack()}catch(e){console.error('job_error',message.body?.type,String(e?.stack||e));message.retry({delaySeconds:Math.min(300,15*(message.attempts||1))})}}
   }
