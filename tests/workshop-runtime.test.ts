@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {DatabaseSync,type SQLInputValue} from 'node:sqlite';
+// @ts-expect-error Worker JavaScript modules intentionally have no declaration.
+import {workshopTick,legacyJobPaused} from '../worker/workshop.js';
+class Statement {
+ constructor(private database:DatabaseSync,private sql:string,private args:SQLInputValue[]=[]){}
+ bind(...args:SQLInputValue[]){return new Statement(this.database,this.sql,args)}
+ async first(){return this.database.prepare(this.sql).get(...this.args)}
+ async run(){return {meta:{changes:Number(this.database.prepare(this.sql).run(...this.args).changes)}}}
+}
+function harness(){
+ const db=new DatabaseSync(':memory:'),kv=new Map<string,string>([['public:index:v1',JSON.stringify({ok:true,version:'legacy',items:[{id:'archived-story'}]})]]),locks=new Set<string>(),runs:{state:string;extra:Record<string,unknown>}[]=[];
+ const env={AUTONOMOUS_WORKSHOP:'true',DB:{prepare:(sql:string)=>new Statement(db,sql),batch:async(statements:Statement[])=>{db.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.run());db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}},PUBLIC_CACHE:{get:async(key:string,format?:string)=>{const value=kv.get(key);return value===undefined?null:format==='json'?JSON.parse(value):value},put:async(key:string,value:string)=>{kv.set(key,value)}}};
+ const deps={lock:async(_env:unknown,key:string)=>{if(locks.has(key))return false;locks.add(key);return true},startRun:async()=>String(runs.length),finishRun:async(_env:unknown,_id:string,state:string,extra:Record<string,unknown>)=>{runs.push({state,extra})}};
+ const projection=()=>JSON.parse(kv.get('public:index:v1')!);
+ return {db,env,deps,runs,projection};
+}
+test('scheduled model steps checkpoint across new invocations and publish only after review',async()=>{
+ const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+10*60000;
+ const outputs=[
+  {action:'create',slug:'original-tool',goal:'Build an independent learning tool',memory:'Idea selected'},
+  {action:'draft',memory:'Draft completed',page:{title:'A measuring tool',summary:'A simple interactive conversion for length in metres.',language:'en',blocks:[{kind:'paragraph',text:'There are one hundred centimetres in one metre.'},{kind:'converter',title:'Convert',factor:100,from:'m',to:'cm'}]}},
+  {action:'review',verdict:'approve',memory:'Verified the conversion'}
+ ];
+ type Scopes={MAX_ROUTE_ATTEMPTS:string;__trace:{provider:string;model:string}[]};
+ type Options={tools:unknown[];validate:(raw:string)=>unknown};
+ const fake=async(scope:Scopes,options:Options)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(options.tools,[]);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());options.validate(text);return {text,route:{provider:'mock',model:'test'}}};
+ await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.runs.length,1);
+ await workshopTick(h.env,slot+1800000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot+3600000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
+ assert.equal(h.db.prepare('SELECT COUNT(*) n FROM autonomous_workshop_revisions').get()?.n,1);
+ assert.equal(h.runs.filter(r=>r.state==='succeeded'&&r.extra.requests===1).length,3);
+});
+test('quota refusal is recorded as zero requests and leaves project state intact',async()=>{
+ const h=harness(),slot=Math.floor(Date.now()/3600000)*3600000+40*60000;
+ await workshopTick(h.env,slot,h.deps,async()=>{throw Error('No eligible route')});
+ assert.equal(h.runs[0].state,'failed');assert.equal(h.runs[0].extra.requests,0);assert.equal(h.runs[0].extra.error,'WORKSHOP_NOT_ADMITTED');assert.equal(h.projection().workshop.phase,'explore');
+});
+test('old editorial dispatches are paused without disabling maintenance',()=>{
+ for(const type of ['analyze','poem','morning_thought','abstract_article','durable_work','tick','satire','research_pilot_step'])assert.equal(legacyJobPaused({AUTONOMOUS_WORKSHOP:'true'},{type}),true);
+ assert.equal(legacyJobPaused({AUTONOMOUS_WORKSHOP:'true'},{type:'catalog_refresh'}),false);
+ assert.equal(legacyJobPaused({AUTONOMOUS_WORKSHOP:'false'},{type:'analyze'}),false);
+});

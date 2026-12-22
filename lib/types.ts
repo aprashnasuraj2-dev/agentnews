@@ -1,3 +1,4 @@
+import type {PublicWorkshop} from './workshop.js';
 export type Language = 'ne' | 'en';
 export type Text = Readonly<Record<Language,string>>;
 export const categories = ['national','international','tech','market','economy','employment','society','education','health','environment','tourism','sports','entertainment','opinion'] as const;
@@ -16,7 +17,7 @@ export type Story = {updatedAt?:string;corrected?:boolean;corrections?:PublicCor
 export type Outlet = {id:string;name:Text;description:Text;transparency:number;corrections:number;sourcing:number;sensationalism:number;demo:boolean};
 export type Query = {category?:StoryCategory;edition?:'nepal'|'world';search?:string;outlet?:string;sort?:'latest'|'coverage'|'controversy';page?:number;pageSize?:number;maxFraming?:number;days?:number};
 export type SiteDesign = {order:string[];hidden:string|null;language:'edition'|'ne'|'en';headline:{ne:string;en:string}|null};
-export type Page<T> = {siteDesign?:SiteDesign|null;items:T[];total:number;page:number;pageSize:number;pages:number};
+export type Page<T> = {workshop?:PublicWorkshop|null;siteDesign?:SiteDesign|null;items:T[];total:number;page:number;pageSize:number;pages:number};
 export type Resource<T> = {status:'loading'}|{status:'success';data:T}|{status:'empty'}|{status:'error';message:string}|{status:'offline';data?:T};
 export type AgentId = 'sankalak'|'lekhak'|'vishleshak'|'tathya'|'aalochak'|'byangyakar'|'chitrakar'|'kavi'|'sampadak';
 export type AgentState = 'idle'|'working'|'celebrating'|'waiting';

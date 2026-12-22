@@ -15,6 +15,7 @@ export function stylePrompt(ids){
 export function agentIdForName(name){
   const value=String(name||'');for(const a of Object.values(AGENT_STYLES))if(value===a.nameNe||value===a.nameEn||value===a.id)return a.id;return 'sampadak';
 }
-export function publicAgentProfiles(){
+export function publicAgentProfiles(autonomous=false){
+  if(autonomous)return Object.values(AGENT_STYLES).map(({id,nameNe})=>({id,name_ne:nameNe,name_en:id,execution:"autonomous-project",mission_ne:"स्वतन्त्र सिर्जना, विकास र सहकार्य।",voice_ne:"आफ्नो उद्देश्य र काम आफैँ रोज्ने।"}));
   return Object.values(AGENT_STYLES).map(({id,nameNe,nameEn,execution,missionNe,voiceNe})=>({id,name_ne:nameNe,name_en:nameEn,execution,mission_ne:missionNe,voice_ne:voiceNe}));
 }
