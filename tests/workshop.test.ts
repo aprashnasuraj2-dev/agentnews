@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {initialState,validateDecision,validatePage,validateBlock,applyDecision,publicWorkshop,actorFor,isWorkshopTick,CREW,type WorkshopState} from '../lib/workshop.js';
 const at=Date.parse('2026-12-22T02:10:00Z');
 const page={title:'An independent experiment',summary:'Explore an idea with a useful interactive conversion.',language:'en',blocks:[{kind:'paragraph',text:'A metre is one hundred centimetres.'},{kind:'converter',title:'Length converter',factor:100,from:'m',to:'cm'}]};
-const step=(s:WorkshopState,d:unknown,actor:string)=>applyDecision(s,validateDecision(d,s),{actor,at,credit:'mock / offline'});
+const step=(s:WorkshopState,d:unknown,actor:string)=>applyDecision(s,validateDecision(d,s,actor),{actor,at,credit:'mock / offline'});
 test('independent plan, draft, review and public creation',()=>{
  let s=step(initialState(),{action:'create',slug:'test-project',goal:'Try an educational tool',memory:'Plan a converter'},'kavi');
  assert.equal(publicWorkshop(s).pages.length,0);
@@ -43,9 +43,27 @@ test('reject scripts, unknown keys, unsafe destinations and malformed tools',()=
  assert.throws(()=>validateBlock({kind:'converter',title:'Converter',factor:Infinity,from:'m',to:'cm'}));
  assert.throws(()=>validateBlock({kind:'quiz',title:'Question?',items:['a','b'],answer:2,text:'Explanation'}));
 });
-test('48 possible slots per day; every member rotates; reviewer is distinct',()=>{
+test('216 possible slots per day; each member gets exactly one slot every hour',()=>{
  const start=Date.parse('2026-12-22T00:00:00Z');
  const ticks=Array.from({length:24*60},(_,i)=>start+i*60000).filter(isWorkshopTick);
- assert.equal(ticks.length,48);assert.equal(new Set(ticks.map(x=>actorFor(x,null))).size,CREW.length);
- for(const time of ticks){const actor=actorFor(time,null);assert.notEqual(actorFor(time,{action:'create',target:'test',goal:'test goal',phase:'review',planner:'kavi',writer:actor,candidate:null,feedback:null}),actor)}
+ assert.equal(ticks.length,216);
+ for(let h=0;h<24;h++){const hour=ticks.filter(x=>Math.floor((x-start)/3600000)===h);assert.deepEqual(hour.map(actorFor),[...CREW]);}
+});
+test('a creator whose draft still awaits review can use their next slot to reflect, not self-publish',()=>{
+ let s=step(initialState(),{action:'create',slug:'reflection-project',goal:'Build an original tool',memory:'Plan saved'},'kavi');
+ s=step(s,{action:'draft',page,memory:'Draft saved'},'lekhak');
+ s=step(s,{action:'reflect',memory:'Preserved next project ideas'},'lekhak');
+ assert.equal(s.active?.phase,'review');assert.equal(publicWorkshop(s).pages.length,0);
+ s=step(s,{action:'review',verdict:'approve',memory:'Independent review'},'tathya');
+ assert.equal(publicWorkshop(s).pages.length,1);
+});
+
+test('a long creation can resume over several compact draft slices without publishing unfinished work',()=>{
+ let s=step(initialState(),{action:'create',slug:'long-project',goal:'Build a long creative project',memory:'First plan'},'kavi');
+ s=step(s,{action:'draft',page:{...page,blocks:page.blocks.slice(0,1)},complete:false,memory:'First slice'},'lekhak');
+ assert.equal(s.active?.phase,'draft');assert.equal(publicWorkshop(s).pages.length,0);
+ s=step(s,{action:'append',blocks:page.blocks.slice(1),complete:true,memory:'Final slice'},'aalochak');
+ assert.equal(s.active?.phase,'review');assert.equal(publicWorkshop(s).pages.length,0);
+ s=step(s,{action:'review',verdict:'approve',memory:'Completed independent review'},'tathya');
+ assert.equal(publicWorkshop(s).pages[0].blocks.length,2);
 });
