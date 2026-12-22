@@ -25,5 +25,5 @@ export async function evolveSiteDesign(env,at,{lock,startRun,finishRun},draft=ru
    await env.PUBLIC_CACHE.put(SITE_DESIGN_KEY,JSON.stringify({design,expires:at+129600000,previous:current}),{expirationTtl:172800});
   }
   await finishRun(env,id,'succeeded',{provider:result.route?.provider,model:result.route?.model,requests:1});
- }catch(e){await finishRun(env,id,'failed',{error:'SITE_DESIGN_REJECTED',requests:1});}
+ }catch{await finishRun(env,id,'failed',{error:'SITE_DESIGN_REJECTED',requests:1});}
 }
