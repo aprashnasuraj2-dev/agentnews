@@ -58,3 +58,12 @@ test('failed provider is avoided next slot without extra dispatch and errors are
  });
  assert.equal(h.runs[0].extra.error,'WORKSHOP_PROVIDER_HTTP_429');assert.equal(h.runs[0].extra.requests,1);
 });
+
+test('experiment executes in a single scheduled call and publishes independently reviewed results without creating a page',async()=>{
+ const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+10*60000;
+ const outputs=[{action:'experiment',slug:'clamped-node',hypothesis:'Clamping a node reduces final-state diversity.',prediction:'There will be fewer distinct final states.',spec:{weights:[[1,0],[0,1]],bias:[0,0],steps:1,clamp:{node:0,value:0}},memory:'Pre-registered prediction'}, {action:'review_experiment',target:'clamped-node',verdict:'approve',memory:'Measured change is real for toy model, not evidence of experience'}];
+ type Scopes={MAX_ROUTE_ATTEMPTS:string;__trace:{provider:string;model:string}[]};type Opts={messages:{role:string;content:string}[];tools:unknown[];validate:(raw:string)=>unknown};
+ const fake=async(scope:Scopes,opts:Opts)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(opts.tools,[]);assert.match(opts.messages[0].content,/computational experiment/);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());opts.validate(text);return {text,route:{provider:'mock',model:'test'}}};
+ await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.experiments.length,0);
+ await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.experiments[0].result.intervention.distinctFinalStates,2);assert.equal(h.projection().workshop.pages.length,0);assert.equal(h.runs.length,2);
+});

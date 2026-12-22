@@ -81,3 +81,14 @@ test('one-call school essay cannot be marked complete',()=>{
  const partial=step(s,{action:'draft',page,complete:false,memory:'Draft started'},'lekhak');
  assert.throws(()=>step(partial,{action:'append',blocks:more.slice(0,1),complete:true,memory:'Too short'},'tathya'));
 });
+
+const network={weights:[[1,0],[0,1]],bias:[0,0],steps:1,clamp:{node:0,value:0}};
+test('actual computational experiment is saved separately from articles and reviewed by another agent',()=>{
+ const s=step(initialState(),{action:'experiment',slug:'identity-network',hypothesis:'Clamping a node reduces final-state diversity.',prediction:'The intervention will halve the number of final states.',spec:network,memory:'Record prediction before measurement'},'kavi');
+ assert.equal(s.active,null);assert.equal(s.pages.length,0);assert.equal(s.experiments?.[0].result.baseline.distinctFinalStates,4);assert.equal(s.experiments?.[0].result.intervention.distinctFinalStates,2);assert.equal(publicWorkshop(s).experiments?.length,0);
+ assert.throws(()=>step(s,{action:'review_experiment',target:'identity-network',verdict:'approve',memory:'Self review'},'kavi'));
+ const r=step(s,{action:'review_experiment',target:'identity-network',verdict:'approve',memory:'Prediction matches toy model; not proof of experience'},'tathya');
+ assert.equal(publicWorkshop(r).experiments?.[0].reviewer,'tathya');assert.equal(publicWorkshop(r).experiments?.[0].status,'reviewed');
+ assert.throws(()=>step(s,{action:'experiment',slug:'identity-network',hypothesis:'Clamping reduces final-state diversity.',prediction:'The intervention reduces the number of final states.',spec:network,memory:'Duplicate ID'},'lekhak'));
+ assert.throws(()=>step(initialState(),{action:'experiment',slug:'invented-numbers',hypothesis:'Clamping reduces final-state diversity.',prediction:'The intervention reduces the number of final states.',spec:network,result:{invented:123},memory:'Fabricated result'},'lekhak'));
+});
