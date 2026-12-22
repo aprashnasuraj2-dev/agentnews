@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialState,validateDecision,validatePage,validateBlock,applyDecision,publicWorkshop,actorFor,isWorkshopTick,CREW,type WorkshopState} from '../lib/workshop.js';
+const at=Date.parse('2026-12-22T02:10:00Z');
+const page={title:'An independent experiment',summary:'Explore an idea with a useful interactive conversion.',language:'en',blocks:[{kind:'paragraph',text:'A metre is one hundred centimetres.'},{kind:'converter',title:'Length converter',factor:100,from:'m',to:'cm'}]};
+const step=(s:WorkshopState,d:unknown,actor:string)=>applyDecision(s,validateDecision(d,s),{actor,at,credit:'mock / offline'});
+test('independent plan, draft, review and public creation',()=>{
+ let s=step(initialState(),{action:'create',slug:'test-project',goal:'Try an educational tool',memory:'Plan a converter'},'kavi');
+ assert.equal(publicWorkshop(s).pages.length,0);
+ s=step(s,{action:'draft',page,memory:'Developed a working tool'},'lekhak');
+ assert.equal(publicWorkshop(s).pages.length,0);
+ assert.throws(()=>step(s,{action:'review',verdict:'approve',memory:'Looks good'},'lekhak'));
+ s=step(s,{action:'review',verdict:'approve',memory:'Checked the math'},'tathya');
+ assert.equal(publicWorkshop(s).pages[0].id,'test-project');
+ assert.equal(publicWorkshop(s).pages[0].blocks[1].kind,'converter');
+ assert.equal(s.active,null);assert.equal(s.memory.length,3);
+ s=step(s,{action:'retire',target:'test-project',goal:'Temporarily reorganize the site',memory:'Keep recoverable'},'aalochak');
+ s=step(s,{action:'draft',memory:'Retire this item'},'kavi');
+ s=step(s,{action:'review',verdict:'approve',memory:'Approved retirement'},'tathya');
+ assert.equal(publicWorkshop(s).pages.length,0);assert.equal(s.pages.length,1);
+ s=step(s,{action:'restore',target:'test-project',goal:'Restore useful resources',memory:'Reconsidered visibility'},'aalochak');
+ s=step(s,{action:'draft',memory:'Restore the old page'},'kavi');
+ s=step(s,{action:'review',verdict:'approve',memory:'Approved restoration'},'tathya');
+ assert.equal(publicWorkshop(s).pages.length,1);
+});
+test('review can return draft with feedback and preserve memory',()=>{
+ let s=step(initialState(),{action:'create',slug:'original-work',goal:'Build an original work',memory:'Plan saved'},'kavi');
+ s=step(s,{action:'draft',page,memory:'Draft saved'},'lekhak');
+ s=step(s,{action:'review',verdict:'revise',memory:'Improve the explanation before publishing'},'tathya');
+ assert.equal(s.active?.phase,'draft');assert.equal(s.active?.feedback,'Improve the explanation before publishing');assert.equal(publicWorkshop(s).pages.length,0);
+});
+test('can change site language, layout and title after review',()=>{
+ let s=step(initialState(),{action:'site',goal:'Change the identity and language',memory:'New Japanese design'},'lekhak');
+ const home={title:'思考の庭',intro:'創造的な考えが集まる場所です。',language:'ja',layout:'list',featured:[],archive:'compact'};
+ s=step(s,{action:'draft',home,memory:'New site identity'},'kavi');
+ s=step(s,{action:'review',verdict:'approve',memory:'Validated the new design'},'tathya');
+ assert.equal(s.home.language,'ja');assert.equal(s.home.title,home.title);
+});
+test('reject scripts, unknown keys, unsafe destinations and malformed tools',()=>{
+ assert.throws(()=>validatePage({...page,script:'alert(1)'}));
+ assert.throws(()=>validatePage({...page,summary:'<script>Bad HTML content</script>'}));
+ assert.throws(()=>validatePage({...page,summary:'Visit https://untrusted.example to see more'}));
+ assert.throws(()=>validateBlock({kind:'converter',title:'Converter',factor:Infinity,from:'m',to:'cm'}));
+ assert.throws(()=>validateBlock({kind:'quiz',title:'Question?',items:['a','b'],answer:2,text:'Explanation'}));
+});
+test('48 possible slots per day; every member rotates; reviewer is distinct',()=>{
+ const start=Date.parse('2026-12-22T00:00:00Z');
+ const ticks=Array.from({length:24*60},(_,i)=>start+i*60000).filter(isWorkshopTick);
+ assert.equal(ticks.length,48);assert.equal(new Set(ticks.map(x=>actorFor(x,null))).size,CREW.length);
+ for(const time of ticks){const actor=actorFor(time,null);assert.notEqual(actorFor(time,{action:'create',target:'test',goal:'test goal',phase:'review',planner:'kavi',writer:actor,candidate:null,feedback:null}),actor)}
+});

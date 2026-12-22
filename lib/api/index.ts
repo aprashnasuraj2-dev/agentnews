@@ -1,3 +1,4 @@
+import type {PublicWorkshop} from '../workshop.js';
 import {isAbstractTeaser,type AbstractTeaser} from '../abstract-articles';
 import {searchAlternatives,matchesSearch} from '../discovery';
 import {classifyStoryDesk,geographicLane} from '../news-edition';
@@ -43,7 +44,7 @@ function rememberTrace(storyId:string,rows:LiveEvent[]|undefined,headline?:strin
  const dates=known.map(e=>Number(e.created_at)*1000).filter(t=>Number.isFinite(t)&&t>0);
  rememberArenaTrace({storyId,headline,recordedAt:dates.length?Math.max(...dates):undefined,events:mapEvents(known),handoff,reviewKnown});
 }
-type PublicIndex={ok?:boolean;site_design?:SiteDesign|null;site_design_expires?:number|null;items:LiveStory[];abstract_articles?:AbstractTeaser[];generated_at?:number;version?:string;latest_trace?:{story_id:string;events:LiveEvent[]}|null};
+type PublicIndex={workshop?:PublicWorkshop|null;ok?:boolean;site_design?:SiteDesign|null;site_design_expires?:number|null;items:LiveStory[];abstract_articles?:AbstractTeaser[];generated_at?:number;version?:string;latest_trace?:{story_id:string;events:LiveEvent[]}|null};
 const readPublicIndex=publicSnapshotCache<PublicIndex>({
  key:'aalochak:public-edition:v1',
  load:()=>json<PublicIndex>('/api/public/index',AbortSignal.timeout(5000)),
@@ -79,7 +80,7 @@ export const api:NewsApi={
   const deskLatest=desk.reduce<string|null>((latest,s)=>!latest||s.date>latest?s.date:latest,null);
   return {page:pageStories(rows,q),outlets,deskCount:desk.length,deskLatest};
  },
- async stories(q={},signal){const index=await publicIndex(signal);return {...pageStories(publishedRows(index),q),siteDesign:(index.site_design_expires??0)>Date.now()?index.site_design:null}},
+ async stories(q={},signal){const index=await publicIndex(signal);return {...pageStories(publishedRows(index),q),workshop:index.workshop??null,siteDesign:(index.site_design_expires??0)>Date.now()?index.site_design:null}},
  async story(id,signal){if(id.startsWith('launch-')||id.startsWith('story-'))return null;try{const data=await json<{story:LiveStory;events?:LiveEvent[]}>('/api/public/story/'+encodeURIComponent(id),signal);if(data.story.is_demo||data.story.agent_version?.startsWith('launch-editorial'))return null;if(data.story.id!==id&&data.story.slug!==id)throw new Error('Article identity mismatch');rememberTrace(data.story.id,data.events,data.story.headline_ne,data.story.editorial_handoff,true);return mapLiveStory(data.story)}catch(e){if(e instanceof Error&&e.message==='Not found')return null;throw e}},
  async agentEvents(storyId,signal){if(storyId.startsWith('launch-')||storyId.startsWith('story-'))return [];try{const data=await json<{events:LiveEvent[]}>('/api/public/story/'+encodeURIComponent(storyId),signal);return mapEvents(data.events||[])}catch{return []}},
  agentsStream(storyId,listener,signal){const seen=new Set<number>();let stopped=false,timer:ReturnType<typeof setTimeout>|undefined;const run=async()=>{if(stopped||signal?.aborted)return;try{for(const e of await api.agentEvents(storyId,signal))if(!seen.has(e.id)){seen.add(e.id);listener(e)}}catch{}/* replay recorded events once; no polling */};void run();const stop=()=>{stopped=true;if(timer)clearTimeout(timer)};signal?.addEventListener('abort',stop,{once:true});return stop},

@@ -12,6 +12,8 @@ import {PoemHome} from './literature';
 import {HomeArena} from './home-arena';
 import {MorningThought} from './morning-thought';
 import {AbstractShelf} from './abstract-articles';
+import {Workshop} from './workshop';
+import workshopStyles from './workshop.module.css';
 import {ResourceView,useResource} from './resource';
 import {api} from '@/lib/api';
 import {text as t,type Category,type Story} from '@/lib/types';
@@ -91,7 +93,7 @@ export function Home(){
       </aside>
     </section>,abstract:<AbstractShelf/>};
   const headingLang=design?.language=== 'ne'||design?.language==='en'?design.language:lang;
-  return <div className={styles.home}>
+  const archive=<div className={styles.home}>
     <header className={styles.edition}>
       <div className={styles.issue}><span className={styles.kicker}>{tr(t('मुखपृष्ठ','Front page'))}</span><h1 lang={headingLang}>{design?.headline?.[headingLang]??(headingLang==='ne'?'समाचार र विश्लेषण':'News and analysis')}</h1></div>
       <p><span>{tr(t('एआई सम्पादकीय विश्लेषण','Editorial analysis'))}</span> <span aria-hidden="true">·</span> {tr(t('मूल स्रोतसहित','Original sources linked'))}</p>
@@ -119,4 +121,6 @@ export function Home(){
       <ul className={styles.desks}>{links.map(([path,label,description])=><li key={path}><Link href={route(lang,path)}><strong>{tr(label)}</strong><span>{tr(description)}</span></Link></li>)}</ul>
     </section>
   </div>;
+  if(page?.workshop?.enabled)return <><Workshop workshop={page.workshop}/><details className={workshopStyles.archive} open={page.workshop.home.archive==='open'||undefined}><summary>{tr(t('पुरानो समाचार र साहित्य','News and literature archive'))}</summary>{archive}</details></>;
+  return archive;
 }
