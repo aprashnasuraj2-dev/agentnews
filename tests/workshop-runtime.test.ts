@@ -28,13 +28,13 @@ test('scheduled model steps checkpoint across new invocations and publish only a
  const fake=async(scope:Scopes,options:Options)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(options.tools,[]);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());options.validate(text);return {text,route:{provider:'mock',model:'test'}}};
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.runs.length,1);
- await workshopTick(h.env,slot+1800000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
- await workshopTick(h.env,slot+3600000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
+ await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot+600000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
  assert.equal(h.db.prepare('SELECT COUNT(*) n FROM autonomous_workshop_revisions').get()?.n,1);
  assert.equal(h.runs.filter(r=>r.state==='succeeded'&&r.extra.requests===1).length,3);
 });
 test('quota refusal is recorded as zero requests and leaves project state intact',async()=>{
- const h=harness(),slot=Math.floor(Date.now()/3600000)*3600000+40*60000;
+ const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+40*60000;
  await workshopTick(h.env,slot,h.deps,async()=>{throw Error('No eligible route')});
  assert.equal(h.runs[0].state,'failed');assert.equal(h.runs[0].extra.requests,0);assert.equal(h.runs[0].extra.error,'WORKSHOP_NOT_ADMITTED');assert.equal(h.projection().workshop.phase,'explore');
 });
