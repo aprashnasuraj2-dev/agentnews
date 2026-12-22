@@ -43,9 +43,9 @@ export async function publishIndexSnapshot(env,announce=true){
   // Tiny projection for the desktop/mobile shelf; shares the existing index request.
   let abstract_articles=[];
   try{abstract_articles=(await env.DB.prepare("SELECT id,published_date,slot,title_ne,dek_ne,theme_ne,published_at,provenance FROM abstract_articles ORDER BY published_date DESC,slot DESC LIMIT 2").all()).results}catch{}
-  let site_design=null;
-  if(env.SITE_FREE_MODE==='true')try{site_design=publicSiteDesign(await env.PUBLIC_CACHE.get(SITE_DESIGN_KEY,'json'));}catch{}
-  const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',site_design,abstract_articles,items:rows.map(r=>({...r,analysis_ne:String(r.analysis_ne||'').split(/\n\s*\n/)[0].slice(0,1200),sources:by.get(r.id)||[],claims:byClaim.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
+  let site_design=null,site_design_expires=null;
+  if(env.SITE_FREE_MODE==='true')try{const stored=await env.PUBLIC_CACHE.get(SITE_DESIGN_KEY,'json');site_design=publicSiteDesign(stored);site_design_expires=site_design?stored.expires:null;}catch{}
+  const version=String(rows.reduce((m,r)=>Math.max(m,Number(r.updated_at)||0),0)||now()),payload={ok:true,schema:'aalochak-public-index/v1',version,generated_at:now(),content_language:'ne',site_design,site_design_expires,abstract_articles,items:rows.map(r=>({...r,analysis_ne:String(r.analysis_ne||'').split(/\n\s*\n/)[0].slice(0,1200),sources:by.get(r.id)||[],claims:byClaim.get(r.id)||[]})),latest_trace:latest?{story_id:latest.id,events:eventRows(trace)}:null};
   await put(env,INDEX_KEY,payload,'/api/public/index');if(announce)await publishManifest(env,{index_version:version});return payload;
 }
 export async function publishPoemSnapshots(env,id=null,announce=true){

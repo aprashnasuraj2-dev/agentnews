@@ -106,8 +106,9 @@ export function Home(){
         {latest.length>0&&<div className={styles.wire}><h3 className={styles.latestLabel}>{tr(t('पछिल्ला खबर','Latest stories'))}</h3><HeadlineList items={latest}/></div>}
       </section>)}
     </div>
-    {blockOrder.map(id=><Fragment key={id}>{blocks[id]}</Fragment>)}
+    {blockOrder.slice(0,2).map(id=><Fragment key={id}>{blocks[id]}</Fragment>)}
     {edition.other.length>0&&<section className={styles.other} aria-labelledby="edition-other"><h2 id="edition-other">{tr(t('थप खबर','Other headlines'))}</h2><HeadlineList items={edition.other}/></section>}
+    {blockOrder.slice(2).map(id=><Fragment key={id}>{blocks[id]}</Fragment>)}
     <section className={styles.section} aria-labelledby="browse-edition-heading">
       <header className={styles.deskTitle}><p className={styles.kicker}>{tr(t('डेस्कबाट','From the desks'))}</p><h2 id="browse-edition-heading">{tr(t('समाचारका विषय','News desks'))}</h2></header>
       <ul className={styles.topics}>{edition.desks.map(({category})=><li key={category}><a href={'#desk-'+category}>{tr(labels[category])}</a></li>)}</ul>
