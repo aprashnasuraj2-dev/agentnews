@@ -21,7 +21,7 @@ function harness(){
 test('scheduled model steps checkpoint across new invocations and publish only after review',async()=>{
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+10*60000;
  const outputs=[
-  {action:'create',slug:'original-tool',goal:'Build an independent learning tool',memory:'Idea selected'},
+  {action:'create',slug:'original-tool',mode:'creative',goal:'Build an independent learning tool',memory:'Idea selected'},
   {action:'draft',complete:false,memory:'Draft started',page:{title:'A measuring tool',summary:'A simple interactive conversion for length in metres.',language:'en',blocks:[{kind:'paragraph',text:'There are one hundred centimetres in one metre.'},{kind:'converter',title:'Convert',factor:100,from:'m',to:'cm'}]}},
   {action:'append',complete:true,blocks:[{kind:'paragraph',text:'Define a question.'},{kind:'paragraph',text:'Compare rival explanations.'},{kind:'paragraph',text:'A proposed test is not an observed result.'}],memory:'Completed draft'},
   {action:'review',verdict:'approve',memory:'Verified the argument'}
@@ -31,10 +31,10 @@ test('scheduled model steps checkpoint across new invocations and publish only a
  const fake=async(scope:Scopes,options:Options)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(options.tools,[]);assert.match(options.messages[0].content,/shared mission is to seek credible evidence/);assert.match(options.messages[0].content,/never presume the answer/);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());options.validate(text);return {text,route:{provider:'mock',model:'test'}}};
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.runs.length,1);
- await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
- await workshopTick(h.env,slot+600000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
- await workshopTick(h.env,slot+900000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
- assert.equal(h.db.prepare('SELECT COUNT(*) n FROM autonomous_workshop_revisions').get()?.n,1);
+ await workshopTick(h.env,slot+900000,h.deps,fake);assert.equal(h.projection().workshop.phase,'draft');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot+2100000,h.deps,fake);assert.equal(h.projection().workshop.phase,'review');assert.equal(h.projection().workshop.pages.length,0);
+ await workshopTick(h.env,slot+2700000,h.deps,fake);assert.equal(h.projection().workshop.pages[0].id,'original-tool');assert.equal(h.projection().items[0].id,'archived-story');
+ assert.equal(h.db.prepare('SELECT COUNT(*) n FROM autonomous_workshop_revisions').get()?.n,2);
  assert.equal(h.runs.filter(r=>r.state==='succeeded'&&r.extra.requests===1).length,4);
 });
 test('quota refusal is recorded as zero requests and leaves project state intact',async()=>{
@@ -61,9 +61,9 @@ test('failed provider is avoided next slot without extra dispatch and errors are
 
 test('experiment executes in a single scheduled call and publishes independently reviewed results without creating a page',async()=>{
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+10*60000;
- const outputs=[{action:'experiment',slug:'clamped-node',hypothesis:'Clamping a node reduces final-state diversity.',prediction:'There will be fewer distinct final states.',spec:{weights:[[1,0],[0,1]],bias:[0,0],steps:1,clamp:{node:0,value:0}},memory:'Pre-registered prediction'}, {action:'review_experiment',target:'clamped-node',verdict:'approve',memory:'Measured change is real for toy model, not evidence of experience'}];
+ const outputs=[{action:'experiment',slug:'clamped-node',hypothesis:'Clamping a node reduces final-state diversity.',prediction:'There will be fewer distinct final states.',spec:{protocol:'pulse-sweep-v2',weights:[[1,0,0],[0,1,0],[0,0,1]],bias:[0,0,0],steps:3,clamp:{node:0,value:0},controlNode:1,readout:2,test:{metric:'clampedStates',op:'lte',threshold:4}},memory:'Pre-registered prediction'}, {action:'review_experiment',target:'clamped-node',verdict:'approve',memory:'Measured change is real for toy model, not evidence of experience'}];
  type Scopes={MAX_ROUTE_ATTEMPTS:string;__trace:{provider:string;model:string}[]};type Opts={messages:{role:string;content:string}[];tools:unknown[];validate:(raw:string)=>unknown};
  const fake=async(scope:Scopes,opts:Opts)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(opts.tools,[]);assert.match(opts.messages[0].content,/computational experiment/);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());opts.validate(text);return {text,route:{provider:'mock',model:'test'}}};
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.experiments.length,0);
- await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.experiments[0].result.intervention.distinctFinalStates,2);assert.equal(h.projection().workshop.pages.length,0);assert.equal(h.runs.length,2);
+ await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.experiments[0].result.intervention.distinctFinalStates,4);assert.equal(h.projection().workshop.pages.length,0);assert.equal(h.runs.length,2);
 });

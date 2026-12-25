@@ -1,7 +1,7 @@
 // Workshop-only route recovery. The persisted run ledger is the circuit-breaker
 // state; the normal free-tier governor remains authoritative for every dispatch.
 const key=(provider,model)=>provider+'\n'+model;
-export const WORKSHOP_ROUTE_POLICY='microtask-v2';
+export const WORKSHOP_ROUTE_POLICY='research-lab-v3';
 export function workshopRouteHistory(rows,now){
  const states=new Map();
  for(const row of [...rows].sort((a,b)=>b.started_at-a.started_at)){

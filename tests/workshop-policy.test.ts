@@ -37,7 +37,7 @@ test('oldest eligible experiment stays in context beyond recent window; no self-
  let s=initialState();for(let i=0;i<8;i++)s=add(s,i,i===0?'kavi':'lekhak');
  const messages=workshopPrompt(s,'kavi'),body=JSON.parse(messages[1].content);
  assert.equal(body.focusExperiment.id,'experiment-1');assert.equal(body.focusExperiment.result.baseline.distinctFinalStates,4);
- assert.equal(body.pendingReviews,7);assert.equal(body.recentExperiments.length,4);
+ assert.equal(body.pendingReviews,7);assert.equal(body.recentExperiments.length,6);
  assert.equal(publicWorkshop(s).experiments?.length,0);
  assert.equal(JSON.parse(workshopPrompt(s,'tathya')[1].content).focusExperiment.id,'experiment-0');
  assert.match(messages[0].content,/Independent review priority/);
