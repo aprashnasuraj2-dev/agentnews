@@ -1,6 +1,7 @@
 // Workshop-only route recovery. The persisted run ledger is the circuit-breaker
 // state; the normal free-tier governor remains authoritative for every dispatch.
 const key=(provider,model)=>provider+'\n'+model;
+export const WORKSHOP_ROUTE_POLICY='microtask-v2';
 export function workshopRouteHistory(rows,now){
  const states=new Map();
  for(const row of [...rows].sort((a,b)=>b.started_at-a.started_at)){
@@ -11,6 +12,10 @@ export function workshopRouteHistory(rows,now){
   if(s.ended)continue;
   if(row.state==='succeeded'){s.ended=true;continue}
   if(!s.failures)s.lastError=row.error||'WORKSHOP_INFERENCE_FAILED';
+  // Previous request profiles should seed a single cooldown, not inherit a six-hour
+  // breaker after their inputs and output contract have changed. Keep all previous
+  // truncations for budget adaptation. The free-tier admission governor is unchanged.
+  if(row.route_policy!==WORKSHOP_ROUTE_POLICY){if(!s.failures)s.failures=1;s.ended=true;continue}
   s.failures++;
  }
  for(const s of states.values()){

@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
-import {workshopRouteHistory,workshopRoutes,workshopTokenBudget,workshopHttpCategory} from '../worker/workshop-policy.js';
+import {workshopRouteHistory,workshopRoutes,workshopTokenBudget,workshopHttpCategory,WORKSHOP_ROUTE_POLICY} from '../worker/workshop-policy.js';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
 import {workshopPrompt} from '../worker/workshop-prompt.js';
 import {initialState,validateDecision,applyDecision,publicWorkshop} from '../lib/workshop.js';
 const now=100000;
 const route=(platform:string,model_id:string)=>({platform,model_id});
 const groq=route('groq','gpt'),nv=route('nvidia','nemotron'),kilo=route('kilo','free'),google=route('google','flash');
-const row=(r:ReturnType<typeof route>,started_at:number,error:string|null='WORKSHOP_TRUNCATED')=>({provider:r.platform,model:r.model_id,started_at,state:error?'failed':'succeeded',error});
+const row=(r:ReturnType<typeof route>,started_at:number,error:string|null='WORKSHOP_TRUNCATED')=>({provider:r.platform,model:r.model_id,started_at,state:error?'failed':'succeeded',error,route_policy:WORKSHOP_ROUTE_POLICY});
 test('repeated failures temporarily exclude actual pairs, successful recovery clears cooldown',()=>{
  const rows=[row(groq,now-100,'WORKSHOP_PROVIDER_HTTP_400_JSON'),row(groq,now-300,'WORKSHOP_PROVIDER_HTTP_400'),row(nv,now-60),row(google,now-110,null)];
  assert.deepEqual(workshopRoutes([groq,nv,kilo,google],rows,now),[google,kilo]);
@@ -51,4 +51,13 @@ test('full lab queue never evicts unreviewed measurements',()=>{
  s=add(s,24,'lekhak');
  assert.equal(s.experiments?.length,24);assert.equal(s.experiments?.[0].id,'experiment-0');
  assert.equal(s.experiments?.some(e=>e.id==='experiment-1'),false);
+});
+
+test('changed request profile gets a bounded recovery probe instead of inheriting old failure streak',()=>{
+ const rows=Array.from({length:20},(_,i)=>({...row(groq,now-1900-i*60,'WORKSHOP_PROVIDER_HTTP_400'),route_policy:null}));
+ assert.equal(workshopRouteHistory(rows,now).get('groq\ngpt').failures,1);
+ assert.deepEqual(workshopRoutes([groq],rows,now,true),[groq]);
+ const fresh=[row(groq,now-1,'WORKSHOP_PROVIDER_HTTP_400'),row(groq,now-60,'WORKSHOP_PROVIDER_HTTP_400'),...rows];
+ assert.equal(workshopRouteHistory(fresh,now).get('groq\ngpt').failures,2);
+ assert.deepEqual(workshopRoutes([groq],fresh,now,true),[]);
 });

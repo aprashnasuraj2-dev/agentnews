@@ -3,6 +3,7 @@ import {parseJsonObject} from './providers.js';
 import {actorFor,applyDecision,enterConsciousnessMission,initialState,isWorkshopTick,publicWorkshop,validateDecision} from '../lib/workshop.js';
 import {publishWorkshopSnapshot} from './public-snapshots.js';
 import {workshopPrompt} from './workshop-prompt.js';
+import {WORKSHOP_ROUTE_POLICY} from './workshop-policy.js';
 
 const STOPPED_JOBS=new Set(['morning_thought','morning_release','news_editorial_pilot','research_pilot_step','release_probe','durable_work','accountability','forgotten_check','tick','ingest','corroborate_hourly','analyze','poem','poem_preview','abstract_article','publish_abstract','satire','editorial_probe','research_probe']);
 export const legacyJobPaused=(env,job)=>env.AUTONOMOUS_WORKSHOP==='true'&&STOPPED_JOBS.has(job?.type);
@@ -18,7 +19,7 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
  const slot=Math.floor(at/60000),actor=actorFor(at);
  // One model dispatch per assigned hourly agent slot; duplicate deliveries are fenced.
  if(!await lock(env,'workshop:hourly:'+slot,172800))return;
- const run=await startRun(env,'autonomous_workshop','scheduled',{slot,actor});
+ const run=await startRun(env,'autonomous_workshop','scheduled',{slot,actor,routePolicy:WORKSHOP_ROUTE_POLICY});
  const trace=[];let stage='state';
  try{
   await init(env);
@@ -39,7 +40,7 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   await publishWorkshopSnapshot(env,publicWorkshop(state));
   stage='admission';
   // Keep per-pair successes as well as failures in the bounded 24h ledger.
-  const recent=await env.DB.prepare("SELECT provider,model,state,error,started_at FROM agent_runs WHERE job_type='autonomous_workshop' AND state IN ('failed','succeeded') AND request_count>0 AND provider IS NOT NULL AND model IS NOT NULL AND started_at>=?1 ORDER BY started_at DESC LIMIT 216").bind(Math.floor(at/1000)-86400).all();
+  const recent=await env.DB.prepare("SELECT provider,model,state,error,started_at,json_extract(metadata_json,'$.routePolicy') route_policy FROM agent_runs WHERE job_type='autonomous_workshop' AND state IN ('failed','succeeded') AND request_count>0 AND provider IS NOT NULL AND model IS NOT NULL AND started_at>=?1 ORDER BY started_at DESC LIMIT 216").bind(Math.floor(at/1000)-86400).all();
   const probe=[15,35,55].includes(new Date(at).getUTCMinutes());
   const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace,__workshopHistory:recent.results,__workshopAt:Math.floor(at/1000),__workshopProbe:probe},{
     purpose:'autonomous_workshop',tools:[],temperature:.35,maxTokens:state.active?.phase==='draft'?1400:650,
