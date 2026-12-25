@@ -12,7 +12,7 @@ class Statement {
 }
 function harness(){
  const db=new DatabaseSync(':memory:'),kv=new Map<string,string>([['public:index:v1',JSON.stringify({ok:true,version:'legacy',items:[{id:'archived-story'}]})]]),locks=new Set<string>(),runs:{state:string;extra:Record<string,unknown>}[]=[];
- db.exec('CREATE TABLE agent_runs (job_type TEXT,state TEXT,request_count INTEGER,provider TEXT,model TEXT,started_at INTEGER)');
+ db.exec('CREATE TABLE agent_runs (job_type TEXT,state TEXT,request_count INTEGER,provider TEXT,model TEXT,started_at INTEGER,error TEXT)');
  const env={AUTONOMOUS_WORKSHOP:'true',DB:{prepare:(sql:string)=>new Statement(db,sql),batch:async(statements:Statement[])=>{db.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.run());db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}},PUBLIC_CACHE:{get:async(key:string,format?:string)=>{const value=kv.get(key);return value===undefined?null:format==='json'?JSON.parse(value):value},put:async(key:string,value:string)=>{kv.set(key,value)}}};
  const deps={lock:async(_env:unknown,key:string)=>{if(locks.has(key))return false;locks.add(key);return true},startRun:async()=>String(runs.length),finishRun:async(_env:unknown,_id:string,state:string,extra:Record<string,unknown>)=>{runs.push({state,extra})}};
  const projection=()=>JSON.parse(kv.get('public:index:v1')!);
@@ -50,9 +50,9 @@ test('old editorial dispatches are paused without disabling maintenance',()=>{
 
 test('failed provider is avoided next slot without extra dispatch and errors are sanitized',async()=>{
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+40*60000;
- h.db.prepare("INSERT INTO agent_runs VALUES('autonomous_workshop','failed',1,'groq','example',?1)").run(Math.floor(slot/1000)-600);
- await workshopTick(h.env,slot,h.deps,async(scope:{__routeAvoid:unknown[];__trace:{provider:string;model:string}[]})=>{
-  assert.deepEqual(scope.__routeAvoid.map(x=>({...x as Record<string,unknown>})),[{provider:'groq',model:'example'}]);
+ h.db.prepare("INSERT INTO agent_runs VALUES('autonomous_workshop','failed',1,'groq','example',?1,'WORKSHOP_PROVIDER_HTTP_400')").run(Math.floor(slot/1000)-600);
+ await workshopTick(h.env,slot,h.deps,async(scope:{__workshopHistory:unknown[];__trace:{provider:string;model:string}[]})=>{
+  assert.deepEqual(scope.__workshopHistory.map(x=>({...x as Record<string,unknown>})),[{provider:'groq',model:'example',state:'failed',error:'WORKSHOP_PROVIDER_HTTP_400',started_at:Math.floor(slot/1000)-600}]);
   scope.__trace.push({provider:'nvidia',model:'alternate'});
   throw Error('provider_http_429');
  });
