@@ -4,6 +4,7 @@ import {PROVIDERS,routeCandidates,admitRoute,settleRoute,failRoute,markRouteSucc
 import {deferred,markDispatch,markRejected} from './durable-work.js';
 import {MAX_DURABLE_DISPATCHES,orderRoutes,requestDeadline,retryableStatus,estimateInputTokens} from './inference-policy.js';
 import {googleTokenEstimate} from './google-policy.js';
+import {workshopRoutes,workshopTokenBudget,workshopHttpCategory} from './workshop-policy.js';
 
 function estimateTokens(messages,maxTokens){return Math.max(64,estimateInputTokens(messages)+(Number(maxTokens)||0))}
 function secretFor(env,route){return route.secret?env[route.secret]:null}
@@ -49,11 +50,12 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
  const allCandidates=(await routeCandidates(env,{requiresTools,max:16})).filter(r=>purposeRouteAllowed(purpose,r)),rawCandidates=env.__onlyRoute?allCandidates.filter(r=>r.platform===env.__onlyRoute.platform&&r.model_id===env.__onlyRoute.model):allCandidates,structuredEditorial=Boolean(validate)&&!requiresTools;
  const providerRank=p=>p==='groq'?0:p==='nvidia'?1:p==='google'?2:p==='kilo'?3:4;
  const preferred=structuredEditorial?[...rawCandidates].sort((a,b)=>providerRank(a.platform)-providerRank(b.platform)):rawCandidates;
- const candidates=orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
+ const workshop=purpose==='autonomous_workshop'&&Array.isArray(env.__workshopHistory);
+ const candidates=workshop?workshopRoutes(preferred,env.__workshopHistory,env.__workshopAt,env.__workshopProbe):orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
  let dispatched=0,lastError=null;
  for(const route of candidates){
   if(dispatched>=limit||signal?.aborted)break;
-  const routeTokens=purpose==='analysis'&&route.platform==='nvidia'?Math.min(4800,Math.ceil(maxTokens*1.6)):maxTokens;
+  const routeTokens=workshop?workshopTokenBudget(route,maxTokens,env.__workshopHistory,env.__workshopAt):purpose==='analysis'&&route.platform==='nvidia'?Math.min(4800,Math.ceil(maxTokens*1.6)):maxTokens;
   const est=route.platform==='google'?googleTokenEstimate(messages,routeTokens):estimateTokens(messages,routeTokens);
   if(route.context_window&&est>route.context_window){decisions.push({provider:route.platform,model:route.model_id,decision:'context-limit'});continue}
   const admission=await admitRoute(env,route,{estimatedTokens:est,purpose:court?'debate':purpose});
@@ -65,10 +67,10 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
   const finish=async result=>{record.status=result;record.latencyMs=Date.now()-start;if(env.__work)await env.DB.prepare('UPDATE newsroom_inference_attempts SET status=?2,finished_at=?3,actual_tokens=?4,latency_ms=?5 WHERE id=?1').bind(attemptId,result,Math.floor(Date.now()/1000),Number(usage.total_tokens)||null,record.latencyMs).run()};
   try{
    const groqOss=route.platform==='groq'&&/gpt-oss/i.test(route.model_id);
-   const payload={model:route.model_id,messages,temperature,...(route.platform==='groq'?{max_completion_tokens:routeTokens}:{max_tokens:routeTokens}),stream:false,...(jsonSchema&&groqOss&&!requiresTools&&purpose!=='analysis'?{response_format:{type:'json_schema',json_schema:{name:'aalochak_forecast',strict:true,schema:jsonSchema}}}:validate&&!requiresTools&&['groq','google','openrouter'].includes(route.platform)?{response_format:{type:'json_object'}}:{}),...(requiresTools?{tools,tool_choice:'auto',...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(route.platform==='google'?{reasoning_effort:'low'}:groqOss?{reasoning_effort:'low'}:{})};
+   const payload={model:route.model_id,messages,temperature,...(route.platform==='groq'?{max_completion_tokens:routeTokens}:{max_tokens:routeTokens}),stream:false,...(jsonSchema&&groqOss&&!requiresTools&&purpose!=='analysis'?{response_format:{type:'json_schema',json_schema:{name:'aalochak_forecast',strict:true,schema:jsonSchema}}}:validate&&!requiresTools&&['groq','google','openrouter'].includes(route.platform)&&!(workshop&&route.platform==='groq')?{response_format:{type:'json_object'}}:{}),...(requiresTools?{tools,tool_choice:'auto',...(route.platform==='nvidia'?{parallel_tool_calls:false}:{})}:{}),...(route.platform==='nvidia'?{chat_template_kwargs:{enable_thinking:false}}:{}),...(route.platform==='google'?{reasoning_effort:'low'}:groqOss?{reasoning_effort:'low'}:{})};
    const timeout=AbortSignal.timeout(requestDeadline(purpose)),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
    const res=await fetch(route.base+'/chat/completions',{method:'POST',headers:headers(env,route),body:JSON.stringify(payload),signal:requestSignal});status=res.status;
-   if(!res.ok){const raw=(await res.text()).slice(0,route.platform==='google'?8192:700);await failRoute(env,route,lease,{status,response:res,errorText:raw});settled=true;await markRouteFailureUsage(env,route,status,Date.now()-start);retryable=retryableStatus(status);throw new Error('provider_http_'+status)}
+   if(!res.ok){const raw=(await res.text()).slice(0,route.platform==='google'?8192:700);if(workshop&&status===400)record.httpCategory=workshopHttpCategory(raw);await failRoute(env,route,lease,{status,response:res,errorText:raw});settled=true;await markRouteFailureUsage(env,route,status,Date.now()-start);retryable=retryableStatus(status);throw new Error('provider_http_'+status)}
    const body=await res.json(),message=assistantMessage(body);usage=body?.usage||{};
    await settleRoute(env,lease,{promptTokens:usage.prompt_tokens||0,completionTokens:Math.max(Number(usage.completion_tokens)||0,(Number(usage.total_tokens)||0)-(Number(usage.prompt_tokens)||0))});settled=true;
    retryable=true;
