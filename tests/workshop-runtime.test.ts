@@ -12,6 +12,7 @@ class Statement {
 }
 function harness(){
  const db=new DatabaseSync(':memory:'),kv=new Map<string,string>([['public:index:v1',JSON.stringify({ok:true,version:'legacy',items:[{id:'archived-story'}]})]]),locks=new Set<string>(),runs:{state:string;extra:Record<string,unknown>}[]=[];
+ db.exec('CREATE TABLE provider_cooldowns (platform TEXT,model_id TEXT,expires_at_ms INTEGER,source TEXT,reason TEXT,hit_count INTEGER,set_at_ms INTEGER)');
  db.exec('CREATE TABLE agent_runs (job_type TEXT,state TEXT,request_count INTEGER,provider TEXT,model TEXT,started_at INTEGER,error TEXT,metadata_json TEXT)');
  const env={AUTONOMOUS_WORKSHOP:'true',DB:{prepare:(sql:string)=>new Statement(db,sql),batch:async(statements:Statement[])=>{db.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.run());db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}},PUBLIC_CACHE:{get:async(key:string,format?:string)=>{const value=kv.get(key);return value===undefined?null:format==='json'?JSON.parse(value):value},put:async(key:string,value:string)=>{kv.set(key,value)}}};
  const deps={lock:async(_env:unknown,key:string)=>{if(locks.has(key))return false;locks.add(key);return true},startRun:async()=>String(runs.length),finishRun:async(_env:unknown,_id:string,state:string,extra:Record<string,unknown>)=>{runs.push({state,extra})}};
@@ -40,7 +41,7 @@ test('scheduled model steps checkpoint across new invocations and publish only a
 test('quota refusal is recorded as zero requests and leaves project state intact',async()=>{
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+40*60000;
  await workshopTick(h.env,slot,h.deps,async()=>{throw Error('No eligible route')});
- assert.equal(h.runs[0].state,'failed');assert.equal(h.runs[0].extra.requests,0);assert.equal(h.runs[0].extra.error,'WORKSHOP_NOT_ADMITTED');assert.equal(h.projection().workshop.phase,'explore');
+ assert.equal(h.runs[0].state,'skipped');assert.equal(h.runs[0].extra.requests,0);assert.equal(h.runs[0].extra.error,'WORKSHOP_NOT_ADMITTED');assert.equal(h.projection().workshop.phase,'explore');
 });
 test('old editorial dispatches are paused without disabling maintenance',()=>{
  for(const type of ['analyze','poem','morning_thought','abstract_article','durable_work','tick','satire','research_pilot_step'])assert.equal(legacyJobPaused({AUTONOMOUS_WORKSHOP:'true'},{type}),true);
@@ -52,7 +53,7 @@ test('failed provider is avoided next slot without extra dispatch and errors are
  const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+40*60000;
  h.db.prepare("INSERT INTO agent_runs VALUES('autonomous_workshop','failed',1,'groq','example',?1,'WORKSHOP_PROVIDER_HTTP_400',NULL)").run(Math.floor(slot/1000)-600);
  await workshopTick(h.env,slot,h.deps,async(scope:{__workshopHistory:unknown[];__trace:{provider:string;model:string}[]})=>{
-  assert.deepEqual(scope.__workshopHistory.map(x=>({...x as Record<string,unknown>})),[{provider:'groq',model:'example',state:'failed',error:'WORKSHOP_PROVIDER_HTTP_400',started_at:Math.floor(slot/1000)-600,route_policy:null}]);
+  assert.deepEqual(scope.__workshopHistory.map(x=>({...x as Record<string,unknown>})),[{provider:'groq',model:'example',state:'failed',error:'WORKSHOP_PROVIDER_HTTP_400',started_at:Math.floor(slot/1000)-600,route_policy:null,task_profile:null,validation_detail:null}]);
   scope.__trace.push({provider:'nvidia',model:'alternate'});
   throw Error('provider_http_429');
  });
@@ -66,4 +67,14 @@ test('experiment executes in a single scheduled call and publishes independently
  const fake=async(scope:Scopes,opts:Opts)=>{assert.equal(scope.MAX_ROUTE_ATTEMPTS,'1');assert.deepEqual(opts.tools,[]);assert.match(opts.messages[0].content,/computational experiment/);scope.__trace.push({provider:'mock',model:'test'});const text=JSON.stringify(outputs.shift());opts.validate(text);return {text,route:{provider:'mock',model:'test'}}};
  await workshopTick(h.env,slot,h.deps,fake);assert.equal(h.projection().workshop.experiments.length,0);
  await workshopTick(h.env,slot+300000,h.deps,fake);assert.equal(h.projection().workshop.experiments[0].result.intervention.distinctFinalStates,4);assert.equal(h.projection().workshop.pages.length,0);assert.equal(h.runs.length,2);
+});
+
+test('recovery checkpoint snapshots state and removes only obsolete workshop heuristics',async()=>{
+ const h=harness(),slot=Math.ceil(Date.now()/3600000)*3600000+40*60000;
+ h.db.exec("INSERT INTO provider_cooldowns VALUES('nvidia','free',9999999999999,'heuristic','editorial:WORKSHOP_CONTRACT',8,1),('kilo','free',9999999999999,'authoritative','rate-limit',2,1),('groq','free',9999999999999,'heuristic','editorial:OTHER_CONTRACT',1,1)");
+ await workshopTick(h.env,slot,h.deps,async()=>{throw Error('No eligible route')});
+ const snap=h.db.prepare('SELECT version,payload,cooldowns FROM autonomous_recovery_snapshots').get();
+ assert.ok(snap);assert.equal(snap.version,0);assert.equal(JSON.parse(String(snap.cooldowns)).length,1);
+ assert.deepEqual(h.db.prepare('SELECT reason FROM provider_cooldowns ORDER BY reason').all().map(x=>x.reason),['editorial:OTHER_CONTRACT','rate-limit']);
+ assert.equal(h.runs[0].state,'skipped');
 });
