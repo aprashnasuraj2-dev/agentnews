@@ -78,7 +78,7 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   const recovery=recent.results.filter(r=>r.route_policy===WORKSHOP_ROUTE_POLICY&&r.task_profile===taskProfile&&r.state==='failed'&&(r.validation_detail||r.error==='WORKSHOP_TRUNCATED')).slice(0,2).map(r=>({error:r.error,detail:r.validation_detail}));
   // Existing scheduled slots provide canaries; no extra provider dispatch or quota.
   const canaries=new Set(recent.results.filter(r=>r.route_policy===WORKSHOP_ROUTE_POLICY&&(r.state==='validated_canary'||r.state==='succeeded')).map(r=>r.provider+'|'+r.model));
-  const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace,__workshopHistory:recent.results.map(r=>r.state==='validated_canary'?{...r,state:'succeeded'}:r),__workshopAt:Math.floor(at/1000),__workshopProbe:probe,__workshopProfile:taskProfile,__workshopDiagnostics:diagnostics,__workshopAcceptPartial:raw=>validPartialWorkshopAction(raw,state,actor)},{
+  const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace,__workshopHistory:recent.results.map(r=>r.state==='validated_canary'?{...r,state:'succeeded'}:r),__workshopAt:Math.floor(at/1000),__workshopProbe:probe,__workshopProfile:taskProfile,__workshopCanaries:[...canaries],__workshopDiagnostics:diagnostics,__workshopAcceptPartial:raw=>validPartialWorkshopAction(raw,state,actor)},{
     purpose:'autonomous_workshop',tools:[],temperature:.35,maxTokens:state.active?.phase==='draft'?1400:1000,
     limits:{maxModelCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:70000,timeoutMs:70000,maxOutputChars:10000},
     messages:workshopPrompt(state,actor,archived,recovery),

@@ -4,7 +4,7 @@ import {PROVIDERS,routeCandidates,admitRoute,settleRoute,failRoute,markRouteSucc
 import {deferred,markDispatch,markRejected} from './durable-work.js';
 import {MAX_DURABLE_DISPATCHES,orderRoutes,requestDeadline,retryableStatus,estimateInputTokens} from './inference-policy.js';
 import {googleTokenEstimate} from './google-policy.js';
-import {workshopRoutes,workshopTokenBudget,workshopHttpCategory} from './workshop-policy.js';
+import {workshopRoutes,workshopTokenBudget,workshopHttpCategory,prioritizeCanaries} from './workshop-policy.js';
 
 function estimateTokens(messages,maxTokens){return Math.max(64,estimateInputTokens(messages)+(Number(maxTokens)||0))}
 function secretFor(env,route){return route.secret?env[route.secret]:null}
@@ -51,7 +51,7 @@ export async function infer(env,{messages,tools,temperature=.25,maxTokens=1200,p
  const allCandidates=(await routeCandidates(env,{requiresTools,max:16,diagnostics:diagnostics?.admission??null})).filter(r=>purposeRouteAllowed(purpose,r)&&(!workshop||r.verification_basis==='inference_verified')),rawCandidates=env.__onlyRoute?allCandidates.filter(r=>r.platform===env.__onlyRoute.platform&&r.model_id===env.__onlyRoute.model):allCandidates,structuredEditorial=Boolean(validate)&&!requiresTools;
  const providerRank=p=>p==='groq'?0:p==='nvidia'?1:p==='google'?2:p==='kilo'?3:4;
  const preferred=structuredEditorial?[...rawCandidates].sort((a,b)=>providerRank(a.platform)-providerRank(b.platform)):rawCandidates;
- const candidates=workshop?workshopRoutes(preferred,env.__workshopHistory,env.__workshopAt,env.__workshopProbe,env.__workshopProfile,diagnostics?.admission):orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
+ const candidates=workshop?prioritizeCanaries(workshopRoutes(preferred,env.__workshopHistory,env.__workshopAt,env.__workshopProbe,env.__workshopProfile,diagnostics?.admission),env.__workshopHistory,env.__workshopCanaries,env.__workshopProbe):orderRoutes(preferred,[...stageHistory,...(env.__routeAvoid||[]),...trace]),decisions=[],limit=env.__work?1:maxAttempts(env);
  let dispatched=0,lastError=null;
  for(const route of candidates){
   if(dispatched>=limit||signal?.aborted)break;
