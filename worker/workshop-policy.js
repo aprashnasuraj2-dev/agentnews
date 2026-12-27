@@ -1,7 +1,7 @@
 // Workshop-only route recovery. The persisted run ledger is the circuit-breaker
 // state; the normal free-tier governor remains authoritative for every dispatch.
 const key=(provider,model)=>provider+'\n'+model;
-export const WORKSHOP_ROUTE_POLICY='research-lab-v4';
+export const WORKSHOP_ROUTE_POLICY='research-lab-v5';
 export const workshopQualityError=error=>/^WORKSHOP_(VALIDATION_|TRUNCATED$)/.test(error||'');
 export function workshopRouteHistory(rows,now){
  const states=new Map();
@@ -73,4 +73,13 @@ export function workshopHttpCategory(raw){
  if(/unsupported|not supported|unknown parameter|unrecognized|invalid parameter/i.test(s))return 'PARAMETER';
  if(/context length|context window|maximum context|too many tokens/i.test(s))return 'CONTEXT';
  return null;
+}
+
+// A canary is only a ranking of routes that already passed admission filtering.
+// Probe slots rotate unqualified-for-this-release model pairs fairly, never increase attempts.
+export function prioritizeCanaries(routes,rows,passed,probe){
+ if(!probe||!Array.isArray(passed))return routes;
+ const ready=new Set(passed),last=new Map();
+ for(const r of rows){const id=r.provider+'|'+r.model;last.set(id,Math.max(last.get(id)??0,Number(r.started_at)||0))}
+ return [...routes].sort((a,b)=>{const x=a.platform+'|'+a.model_id,y=b.platform+'|'+b.model_id;const delta=Number(ready.has(x))-Number(ready.has(y));if(delta)return delta;if(ready.has(x))return 0;return (last.get(x)??0)-(last.get(y)??0)});
 }

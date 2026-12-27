@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
-import {workshopRouteHistory,workshopQualityHistory,workshopRoutes,workshopTokenBudget,workshopHttpCategory,WORKSHOP_ROUTE_POLICY} from '../worker/workshop-policy.js';
+import {workshopRouteHistory,workshopQualityHistory,prioritizeCanaries,workshopRoutes,workshopTokenBudget,workshopHttpCategory,WORKSHOP_ROUTE_POLICY} from '../worker/workshop-policy.js';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
 import {workshopPrompt} from '../worker/workshop-prompt.js';
 import {initialState,validateDecision,applyDecision,publicWorkshop} from '../lib/workshop.js';
@@ -72,4 +72,11 @@ test('local contract failures never disable unrelated research or inherit global
  assert.deepEqual(workshopRoutes([nv],rows,now,false,'lane-b:plan'),[nv]);
  assert.deepEqual(workshopRoutes([nv],rows,now+1801,false,'lane-a:draft'),[nv]);
  assert.deepEqual(workshopRoutes([nv],rows.map(r=>({...r,route_policy:'research-lab-v3'})),now,false,'lane-a:draft'),[nv]);
+});
+
+test('probe slots fairly rotate qualified pairs that have not passed shadow canaries',()=>{
+ const rows=[row(groq,now-1,null),row(nv,now-300),row(kilo,now-100)];
+ assert.deepEqual(prioritizeCanaries([groq,nv,kilo,google],rows,['groq|gpt'],true),[google,nv,kilo,groq]);
+ assert.deepEqual(prioritizeCanaries([groq,kilo],rows,['groq|gpt'],true),[kilo,groq]);
+ assert.deepEqual(prioritizeCanaries([groq,nv,kilo],rows,['groq|gpt'],false),[groq,nv,kilo]);
 });
