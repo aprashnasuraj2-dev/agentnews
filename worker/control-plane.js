@@ -116,8 +116,18 @@ export async function exactRoute(env,platform,model){
   if(!r||!available(env,platform,model))return null;const d=PROVIDERS[platform];if(!d)return null;
   return {...r,base:d.base,secret:d.secret,extraHeaders:d.extraHeaders||null,providerRpm:platform==='nvidia'?(finiteInt(env.NVIDIA_RPM_CAP,1,40)||40):d.rpm,providerHourCap:d.hourly||null,maxConcurrent:d.maxConcurrent||1,activeMinutes:platform==='nvidia'?(finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40):(d.activeMinutes||60),...(platform==='google'?googleLimits(env,r):{})};
 }
-export async function routeCandidates(env,{requiresTools=false,max=12}={}){
+export async function routeCandidates(env,{requiresTools=false,max=12,diagnostics=null}={}){
   const rows=await readRoutes(env,requiresTools);
+  if(diagnostics){
+    // Summarize the existing catalog gate; do not qualify or probe any additional model.
+    const now=Date.now(), activeMinutes=finiteInt(env.NVIDIA_ACTIVE_MINUTES,1,60)||40;
+    const candidates=(await env.DB.prepare("SELECT m.platform,m.model_id,m.enabled,m.free_eligible,m.verification_basis,q.status,q.chat_ok,q.expires_at,c.expires_at_ms,c.source,c.reason FROM provider_models m LEFT JOIN provider_qualifications q USING(platform,model_id) LEFT JOIN provider_cooldowns c USING(platform,model_id) WHERE m.enabled=1 AND m.free_eligible=1 AND q.model_id IS NOT NULL ORDER BY m.platform,m.model_id LIMIT 180").all()).results;
+    for(const r of candidates){
+      const reason=r.status!=='passed'||r.chat_ok!==1?'qualification-failed':Number(r.expires_at)<=now?'qualification-expired':!available(env,r.platform,r.model_id)?'provider-unavailable':r.platform==='nvidia'&&nptMinute(now)>=activeMinutes?'provider-window':Number(r.expires_at_ms)>now?'catalog-cooldown':r.verification_basis!=='inference_verified'?'not-inference-verified':null;
+      if(reason)diagnostics.push({provider:r.platform,model:r.model_id,decision:'skipped',reason,retryAt:reason==='catalog-cooldown'?Math.ceil(r.expires_at_ms/1000):null});
+    }
+    if(!rows.length&&!diagnostics.length)diagnostics.push({decision:'skipped',reason:'no-current-free-qualified-catalog-route'});
+  }
   // Catalog refresh is scheduled separately, never on every failed inference.
   if(!rows.length)return [];
   const groups=new Map();for(const row of rows){if(!groups.has(row.platform))groups.set(row.platform,[]);groups.get(row.platform).push(row)}
@@ -182,6 +192,13 @@ export async function markSemanticFailure(env,route,reason){
  const t=Date.now(),row=await env.DB.prepare("UPDATE provider_models SET failure_count=failure_count+1,last_failure_at=?3 WHERE platform=?1 AND model_id=?2 RETURNING failure_count").bind(route.platform,route.model_id,t).first();
  const delay=semanticCooldownMs(Number(row?.failure_count)||0);
  if(delay)await env.DB.prepare("INSERT INTO provider_cooldowns(platform,model_id,expires_at_ms,source,reason,hit_count,set_at_ms) VALUES(?1,?2,?3,'heuristic',?4,1,?5) ON CONFLICT(platform,model_id) DO UPDATE SET expires_at_ms=MAX(provider_cooldowns.expires_at_ms,excluded.expires_at_ms),source=excluded.source,reason=excluded.reason,hit_count=provider_cooldowns.hit_count+1,set_at_ms=excluded.set_at_ms").bind(route.platform,route.model_id,t+delay,'editorial:'+String(reason).slice(0,100),t).run();
+}
+// A model can complete its HTTP request yet produce an unusable workshop action.
+// Preserve actual usage; do not mutate global provider quality or cooldown state.
+export async function markWorkshopResponseUsage(env,route,usage,latencyMs=0){
+ const start=Math.floor(nowMs()/3_600_000)*3_600;
+ const prompt=Number(usage?.prompt_tokens)||0,completion=Math.max(Number(usage?.completion_tokens)||0,(Number(usage?.total_tokens)||0)-prompt);
+ await env.DB.prepare("INSERT INTO provider_usage(provider,window_start,requests,prompt_tokens,completion_tokens,failures,last_status,last_latency_ms) VALUES(?1,?2,1,?3,?4,0,200,?5) ON CONFLICT(provider,window_start) DO UPDATE SET requests=requests+1,prompt_tokens=prompt_tokens+excluded.prompt_tokens,completion_tokens=completion_tokens+excluded.completion_tokens,last_status=excluded.last_status,last_latency_ms=excluded.last_latency_ms").bind(route.platform,start,prompt,completion,latencyMs).run();
 }
 export async function markRouteFailureUsage(env,route,status=599,latencyMs=0){
   const start=Math.floor(nowMs()/3_600_000)*3_600;

@@ -1,25 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
-import {workshopRouteHistory,workshopRoutes,workshopTokenBudget,workshopHttpCategory,WORKSHOP_ROUTE_POLICY} from '../worker/workshop-policy.js';
+import {workshopRouteHistory,workshopQualityHistory,workshopRoutes,workshopTokenBudget,workshopHttpCategory,WORKSHOP_ROUTE_POLICY} from '../worker/workshop-policy.js';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
 import {workshopPrompt} from '../worker/workshop-prompt.js';
 import {initialState,validateDecision,applyDecision,publicWorkshop} from '../lib/workshop.js';
 const now=100000;
 const route=(platform:string,model_id:string)=>({platform,model_id});
 const groq=route('groq','gpt'),nv=route('nvidia','nemotron'),kilo=route('kilo','free'),google=route('google','flash');
-const row=(r:ReturnType<typeof route>,started_at:number,error:string|null='WORKSHOP_TRUNCATED')=>({provider:r.platform,model:r.model_id,started_at,state:error?'failed':'succeeded',error,route_policy:WORKSHOP_ROUTE_POLICY});
+const row=(r:ReturnType<typeof route>,started_at:number,error:string|null='WORKSHOP_TRUNCATED')=>({provider:r.platform,model:r.model_id,started_at,state:error?'failed':'succeeded',error,route_policy:WORKSHOP_ROUTE_POLICY,task_profile:'lane-a:draft'});
 test('repeated failures temporarily exclude actual pairs, successful recovery clears cooldown',()=>{
  const rows=[row(groq,now-100,'WORKSHOP_PROVIDER_HTTP_400_JSON'),row(groq,now-300,'WORKSHOP_PROVIDER_HTTP_400'),row(nv,now-60),row(google,now-110,null)];
- assert.deepEqual(workshopRoutes([groq,nv,kilo,google],rows,now),[google,kilo]);
+ assert.deepEqual(workshopRoutes([groq,nv,kilo,google],rows,now,false,'lane-a:draft'),[google,kilo]);
  assert.equal(workshopRouteHistory(rows,now).get('groq\ngpt').retryAt,now-100+3600);
- assert.deepEqual(workshopRoutes([groq,nv],rows,now),[]);
- assert.deepEqual(workshopRoutes([groq,nv,kilo,google],[...rows,row(groq,now-1,null)],now),[groq,google,kilo]);
+ assert.deepEqual(workshopRoutes([groq,nv],rows,now,false,'lane-a:draft'),[]);
+ assert.deepEqual(workshopRoutes([groq,nv,kilo,google],[...rows,row(groq,now-1,null)],now,false,'lane-a:draft'),[groq,google,kilo]);
 });
 test('due recovery probe is eligible but never bypasses cooldown and ranks oldest failed pair first',()=>{
  const rows=[row(groq,now-4000,'WORKSHOP_PROVIDER_HTTP_400'),row(nv,now-1000),row(kilo,now-60),row(google,now-110,null)];
- assert.deepEqual(workshopRoutes([groq,nv,kilo,google],rows,now,false),[google,groq,nv]);
- assert.deepEqual(workshopRoutes([nv,groq,google,kilo],rows,now,true),[groq,nv,google]);
+ assert.deepEqual(workshopRoutes([groq,nv,kilo,google],rows,now,false,'lane-a:draft'),[google,groq,nv]);
+ assert.deepEqual(workshopRoutes([nv,groq,google,kilo],rows,now,true,'lane-a:draft'),[groq,google,nv]);
 });
 test('adaptive output allowance is only for truncation and bounded by original drafting ceiling',()=>{
  assert.equal(workshopTokenBudget(nv,650,[row(nv,now-800)],now),1000);
@@ -60,4 +60,16 @@ test('changed request profile gets a bounded recovery probe instead of inheritin
  const fresh=[row(groq,now-1,'WORKSHOP_PROVIDER_HTTP_400'),row(groq,now-60,'WORKSHOP_PROVIDER_HTTP_400'),...rows];
  assert.equal(workshopRouteHistory(fresh,now).get('groq\ngpt').failures,2);
  assert.deepEqual(workshopRoutes([groq],fresh,now,true),[]);
+});
+
+test('local contract failures never disable unrelated research or inherit global route penalties',()=>{
+ const rows=Array.from({length:16},(_,i)=>row(nv,now-60-i*60,'WORKSHOP_VALIDATION_CONTRACT'));
+ assert.equal(workshopRouteHistory(rows,now).has('nvidia\nnemotron'),false);
+ assert.equal(workshopQualityHistory(rows,now,'lane-a:draft').get('nvidia\nnemotron').failures,16);
+ const decisions:unknown[]=[];
+ assert.deepEqual(workshopRoutes([nv,kilo],rows,now,false,'lane-a:draft',decisions),[kilo]);
+ assert.equal(decisions.length,1);
+ assert.deepEqual(workshopRoutes([nv],rows,now,false,'lane-b:plan'),[nv]);
+ assert.deepEqual(workshopRoutes([nv],rows,now+1801,false,'lane-a:draft'),[nv]);
+ assert.deepEqual(workshopRoutes([nv],rows.map(r=>({...r,route_policy:'research-lab-v3'})),now,false,'lane-a:draft'),[nv]);
 });
