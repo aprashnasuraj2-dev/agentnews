@@ -1,6 +1,6 @@
 import {runAgent} from './tool-runtime.js';
 import {parseJsonObject} from './providers.js';
-import {actorFor,applyDecision,enterConsciousnessMission,enterResearchProgram,selectWorkshopLane,saveWorkshopLane,initialState,isWorkshopTick,publicWorkshop,validateDecision} from '../lib/workshop.js';
+import {actorFor,applyDecision,enterConsciousnessMission,enterResearchProgram,enterDurableResearchProgram,selectWorkshopLane,saveWorkshopLane,initialState,isWorkshopTick,publicWorkshop,validateDecision} from '../lib/workshop.js';
 import {publishWorkshopSnapshot} from './public-snapshots.js';
 import {workshopPrompt} from './workshop-prompt.js';
 import {WORKSHOP_ROUTE_POLICY} from './workshop-policy.js';
@@ -34,7 +34,7 @@ export function validPartialWorkshopAction(raw,state,actor){
  try{const value=JSON.parse(raw.trim());if(value?.complete!==false||!['append','draft'].includes(value.action))return false;const d=validateDecision(value,state,actor);return d.action==='draft'&&d.complete===false}catch{return false}
 }
 export function workshopTaskProfile(state,lane){
- const a=state.active;return [lane??'solo',a?.target??a?.action??'new',a?.phase??'plan',a?.mode??'research'].join(':');
+ if(state.taskFocus)return state.taskFocus.id;const a=state.active;return [lane??'solo',a?.target??a?.action??'new',a?.phase??'plan',a?.mode??'research'].join(':');
 }
 export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAgent){
  if(env.AUTONOMOUS_WORKSHOP!=='true'||!isWorkshopTick(at)||!env.PUBLIC_CACHE||Date.now()-at>900000)return;
@@ -48,7 +48,7 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   let row=await env.DB.prepare("SELECT version,payload FROM autonomous_workshop_state WHERE id='main'").first();
   versionBefore=row.version;await prepareRecovery(env,row,at);
   let state=JSON.parse(row.payload);
-  const mission=enterResearchProgram(enterConsciousnessMission(state));
+  const mission=enterDurableResearchProgram(enterResearchProgram(enterConsciousnessMission(state)));
   if(mission!==state){
    const payload=JSON.stringify(mission);
    const seeds=(mission.experiments??[]).map(e=>env.DB.prepare("INSERT OR IGNORE INTO autonomous_research_ledger(id,created_at,payload) SELECT ?1,?2,?3 FROM autonomous_workshop_state WHERE id='main' AND version=?4").bind(e.id,e.at,JSON.stringify(e),row.version));
@@ -69,10 +69,12 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   const archived=ledger.results.map(r=>JSON.parse(r.payload)).filter(e=>!(state.experiments??[]).some(x=>x.id===e.id)).slice(0,12);
   stage='admission';
   // Keep per-pair successes as well as failures in the bounded 24h ledger.
-  const recent=await env.DB.prepare("SELECT provider,model,state,error,started_at,json_extract(metadata_json,'$.routePolicy') route_policy,json_extract(metadata_json,'$.taskProfile') task_profile,json_extract(metadata_json,'$.receipt.validationDetail') validation_detail FROM agent_runs WHERE job_type='autonomous_workshop' AND state IN ('failed','succeeded') AND request_count>0 AND provider IS NOT NULL AND model IS NOT NULL AND started_at>=?1 ORDER BY started_at DESC LIMIT 216").bind(Math.floor(at/1000)-86400).all();
+  const recent=await env.DB.prepare("SELECT provider,model,state,error,started_at,json_extract(metadata_json,'$.routePolicy') route_policy,json_extract(metadata_json,'$.taskProfile') task_profile,json_extract(metadata_json,'$.receipt.validationDetail') validation_detail,json_extract(metadata_json,'$.receipt.outcome') outcome FROM agent_runs WHERE job_type='autonomous_workshop' AND state IN ('failed','succeeded','validated_canary') AND request_count>0 AND provider IS NOT NULL AND model IS NOT NULL AND started_at>=?1 ORDER BY started_at DESC LIMIT 216").bind(Math.floor(at/1000)-86400).all();
   const probe=[15,35,55].includes(new Date(at).getUTCMinutes());
   const recovery=recent.results.filter(r=>r.route_policy===WORKSHOP_ROUTE_POLICY&&r.task_profile===taskProfile&&r.state==='failed'&&(r.validation_detail||r.error==='WORKSHOP_TRUNCATED')).slice(0,2).map(r=>({error:r.error,detail:r.validation_detail}));
-  const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace,__workshopHistory:recent.results,__workshopAt:Math.floor(at/1000),__workshopProbe:probe,__workshopProfile:taskProfile,__workshopDiagnostics:diagnostics,__workshopAcceptPartial:raw=>validPartialWorkshopAction(raw,state,actor)},{
+  // Existing scheduled slots provide canaries; no extra provider dispatch or quota.
+  const canaries=new Set(recent.results.filter(r=>r.route_policy===WORKSHOP_ROUTE_POLICY&&(r.state==='validated_canary'||r.state==='succeeded')).map(r=>r.provider+'|'+r.model));
+  const result=await draft({...env,MAX_ROUTE_ATTEMPTS:'1',__trace:trace,__workshopHistory:recent.results.map(r=>r.state==='validated_canary'?{...r,state:'succeeded'}:r),__workshopAt:Math.floor(at/1000),__workshopProbe:probe,__workshopProfile:taskProfile,__workshopDiagnostics:diagnostics,__workshopAcceptPartial:raw=>validPartialWorkshopAction(raw,state,actor)},{
     purpose:'autonomous_workshop',tools:[],temperature:.35,maxTokens:state.active?.phase==='draft'?1400:1000,
     limits:{maxModelCalls:1,maxTotalCalls:1,maxSteps:1,maxContextBytes:70000,timeoutMs:70000,maxOutputChars:10000},
     messages:workshopPrompt(state,actor,archived,recovery),
@@ -84,6 +86,12 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   const credit=result.route?.provider&&result.route?.model?String(result.route.provider)+' / '+String(result.route.model):null;
   const next=saveWorkshopLane(applyDecision(state,decision,{actor,at,credit}),selection.lane);
   const payload=JSON.stringify(next);if(payload.length>450000)throw Error('WORKSHOP_STATE_SIZE');
+  const pair=result.route?.provider+'|'+result.route?.model;
+  if(!canaries.has(pair)){
+   // Shadow-apply only once per qualified model on this revised contract. The original
+   // work state and public pages are untouched until the route passes a complete action.
+   await finishRun(env,run,'validated_canary',{provider:result.route?.provider,model:result.route?.model,requests:trace.length,receipt:{taskProfile,receipt:{outcome:'canary-validated',lane,versionBefore,proposedVersion:next.version,action:decision.action,admission:diagnostics.admission.slice(0,180),attempt:trace.at(-1)??null}}});return;
+  }
   stage='checkpoint';
   const stmts=[];
   if((state.active?.phase==='review'&&decision.verdict==='approve')||decision.action==='experiment'||decision.action==='review_experiment')stmts.push(env.DB.prepare("INSERT OR IGNORE INTO autonomous_workshop_revisions(version,previous_payload,saved_at) SELECT ?1,?2,?3 FROM autonomous_workshop_state WHERE id='main' AND version=?4").bind(next.version,row.payload,Math.floor(at/1000),row.version));
@@ -96,7 +104,7 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   versionAfter=next.version;
   stage='snapshot';
   await publishWorkshopSnapshot(env,publicWorkshop(next));
-  await finishRun(env,run,'succeeded',{provider:result.route?.provider,model:result.route?.model,requests:trace.length,receipt:{taskProfile,receipt:{outcome:'checkpoint-saved',lane,versionBefore,versionAfter,action:decision.action,admission:diagnostics.admission.slice(0,180),attempt:trace.at(-1)??null}}});
+  await finishRun(env,run,'succeeded',{provider:result.route?.provider,model:result.route?.model,requests:trace.length,receipt:{taskProfile,receipt:{outcome:decision.action==='reflect'?'reflection-saved':'checkpoint-saved',lane,versionBefore,versionAfter,action:decision.action,admission:diagnostics.admission.slice(0,180),attempt:trace.at(-1)??null}}});
  }catch(e){
   const last=trace.at(-1);
   const http=/^provider_http_(\d{3})$/.exec(String(e?.message||''));
