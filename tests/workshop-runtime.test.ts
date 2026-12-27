@@ -3,6 +3,8 @@ import test from 'node:test';
 import {DatabaseSync,type SQLInputValue} from 'node:sqlite';
 // @ts-expect-error Worker JavaScript modules intentionally have no declaration.
 import {workshopTick,legacyJobPaused} from '../worker/workshop.js';
+// @ts-expect-error Worker JavaScript modules intentionally have no declaration.
+import {WORKSHOP_ROUTE_POLICY} from '../worker/workshop-policy.js';
 class Statement {
  constructor(private database:DatabaseSync,private sql:string,private args:SQLInputValue[]=[]){}
  bind(...args:SQLInputValue[]){return new Statement(this.database,this.sql,args)}
@@ -14,7 +16,7 @@ function harness(seedCanary=false){
  const db=new DatabaseSync(':memory:'),kv=new Map<string,string>([['public:index:v1',JSON.stringify({ok:true,version:'legacy',items:[{id:'archived-story'}]})]]),locks=new Set<string>(),runs:{state:string;extra:Record<string,unknown>}[]=[];
  db.exec('CREATE TABLE provider_cooldowns (platform TEXT,model_id TEXT,expires_at_ms INTEGER,source TEXT,reason TEXT,hit_count INTEGER,set_at_ms INTEGER)');
  db.exec('CREATE TABLE agent_runs (job_type TEXT,state TEXT,request_count INTEGER,provider TEXT,model TEXT,started_at INTEGER,error TEXT,metadata_json TEXT)');
- if(seedCanary)db.prepare("INSERT INTO agent_runs VALUES('autonomous_workshop','validated_canary',1,'mock','test',?1,NULL,?2)").run(Math.floor(Date.now()/1000),JSON.stringify({routePolicy:'research-lab-v5',receipt:{outcome:'canary-validated'}}));
+ if(seedCanary)db.prepare("INSERT INTO agent_runs VALUES('autonomous_workshop','validated_canary',1,'mock','test',?1,NULL,?2)").run(Math.floor(Date.now()/1000),JSON.stringify({routePolicy:WORKSHOP_ROUTE_POLICY,receipt:{outcome:'canary-validated'}}));
  const env={AUTONOMOUS_WORKSHOP:'true',DB:{prepare:(sql:string)=>new Statement(db,sql),batch:async(statements:Statement[])=>{db.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.run());db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}},PUBLIC_CACHE:{get:async(key:string,format?:string)=>{const value=kv.get(key);return value===undefined?null:format==='json'?JSON.parse(value):value},put:async(key:string,value:string)=>{kv.set(key,value)}}};
  const deps={lock:async(_env:unknown,key:string)=>{if(locks.has(key))return false;locks.add(key);return true},startRun:async()=>String(runs.length),finishRun:async(_env:unknown,_id:string,state:string,extra:Record<string,unknown>)=>{runs.push({state,extra})}};
  const projection=()=>JSON.parse(kv.get('public:index:v1')!);

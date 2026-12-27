@@ -45,3 +45,6 @@ export function allowedWorkshopActions(state:WorkshopState,actor:string):string[
 export function isReviewedEvidence(e:WorkshopExperiment):boolean;
 export function resolveMeasurement(result:NetworkResult,block:WorkshopBlock):number|null;
 export const WORKSHOP_CONTRACT_LIMITS:Readonly<Record<string,unknown>>;
+
+
+export function qualifiesProjectEvidence(e:WorkshopExperiment,project:{target?:string|null;goal?:string}|null):boolean;
