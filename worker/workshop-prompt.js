@@ -30,7 +30,8 @@ export function workshopPrompt(state,actor,archived=[],recovery=null){
  const recent=all.filter(e=>e.id!==focus?.id).slice(-6).map(({id,hypothesis,status,creator,result})=>({id,hypothesis,status,creator,predictionTest:result?.predictionTest}));
  const cited=new Set(a?.candidate?.blocks?.filter(b=>b.kind==='evidence'||b.kind==='measurement').map(b=>b.experimentId)??[]);
  const eligible=all.filter(isReviewedEvidence);
- const eligibleEvidence=eligible.filter((e,i)=>cited.has(e.id)||qualifiesProjectEvidence(e,a)||i>=eligible.length-3).map(e=>({id:e.id,hypothesis:e.hypothesis,prediction:e.prediction,result:compactResult(e.result),review:e.review,qualifiesProject:qualifiesProjectEvidence(e,a)}));
+ const projectEvidenceIds=new Set(eligible.filter(e=>qualifiesProjectEvidence(e,a)).slice(-3).map(e=>e.id));
+ const eligibleEvidence=eligible.filter((e,i)=>cited.has(e.id)||projectEvidenceIds.has(e.id)||i>=eligible.length-3).map(e=>({id:e.id,hypothesis:e.hypothesis,prediction:e.prediction,result:compactResult(e.result),review:e.review,qualifiesProject:qualifiesProjectEvidence(e,a)}));
  const otherProjects=state.lanes?.filter(x=>x&&x.target!==a?.target).map(x=>({goal:x.goal,target:x.target,phase:x.phase}));
  const archiveDigest=archived.slice(0,4).map(({id,hypothesis,status,result})=>({id,hypothesis,status,predictionTest:result?.predictionTest,clampEffect:result?.meanInterventionEffect}));
  const memory=(state.workflowProgram?state.memory.filter(m=>m.lane===state.taskFocus?.lane):state.memory).slice(-4).map(({actor,note,kind})=>({actor,note,kind}));
