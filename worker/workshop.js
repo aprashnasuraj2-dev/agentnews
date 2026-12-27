@@ -13,6 +13,7 @@ async function init(env){
   env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_research_ledger (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, payload TEXT NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_workshop_revisions (version INTEGER PRIMARY KEY, previous_payload TEXT NOT NULL, saved_at INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_recovery_snapshots (profile TEXT PRIMARY KEY, version INTEGER NOT NULL, payload TEXT NOT NULL, cooldowns TEXT NOT NULL, saved_at INTEGER NOT NULL)"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_release_guard (profile TEXT PRIMARY KEY, reason TEXT NOT NULL, at INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_recovery_ledger (profile TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(profile,id))"),
   env.DB.prepare("INSERT OR IGNORE INTO autonomous_workshop_state(id,version,payload) VALUES('main',0,?1)").bind(JSON.stringify(initialState()))
  ]);
@@ -48,6 +49,9 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   let row=await env.DB.prepare("SELECT version,payload FROM autonomous_workshop_state WHERE id='main'").first();
   versionBefore=row.version;await prepareRecovery(env,row,at);
   let state=JSON.parse(row.payload);
+  if(state.version!==row.version)throw Error('WORKSHOP_STATE_VERSION_MISMATCH');
+  const guard=await env.DB.prepare('SELECT reason FROM autonomous_release_guard WHERE profile=?1').bind(WORKSHOP_ROUTE_POLICY).first();
+  if(guard){await finishRun(env,run,'skipped',{error:'WORKSHOP_RELEASE_QUARANTINED',requests:0,receipt:{receipt:{outcome:'integrity-blocked',reason:guard.reason,versionBefore:row.version}}});return}
   const mission=enterDurableResearchProgram(enterResearchProgram(enterConsciousnessMission(state)));
   if(mission!==state){
    const payload=JSON.stringify(mission);
@@ -93,6 +97,7 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
    await finishRun(env,run,'validated_canary',{provider:result.route?.provider,model:result.route?.model,requests:trace.length,receipt:{taskProfile,receipt:{outcome:'canary-validated',lane,versionBefore,proposedVersion:next.version,action:decision.action,admission:diagnostics.admission.slice(0,180),attempt:trace.at(-1)??null}}});return;
   }
   stage='checkpoint';
+  if(next.version!==row.version+1)throw Error('WORKSHOP_CHECKPOINT_VERSION_MISMATCH');
   const stmts=[];
   if((state.active?.phase==='review'&&decision.verdict==='approve')||decision.action==='experiment'||decision.action==='review_experiment')stmts.push(env.DB.prepare("INSERT OR IGNORE INTO autonomous_workshop_revisions(version,previous_payload,saved_at) SELECT ?1,?2,?3 FROM autonomous_workshop_state WHERE id='main' AND version=?4").bind(next.version,row.payload,Math.floor(at/1000),row.version));
   stmts.push(env.DB.prepare("UPDATE autonomous_workshop_state SET version=?1,payload=?2 WHERE id='main' AND version=?3").bind(next.version,payload,row.version));
@@ -111,8 +116,10 @@ export async function workshopTick(env,at,{lock,startRun,finishRun},draft=runAge
   const validationCode=(stage==='validation'||e?.message==='WORKSHOP_CONTRACT'||e?.message==='WORKSHOP_EXPERIMENT_CONTRACT')?(e?.message==='WORKSHOP_EXPERIMENT_CONTRACT'?'WORKSHOP_VALIDATION_EXPERIMENT':e?.message==='WORKSHOP_DUPLICATE_EXPERIMENT'?'WORKSHOP_VALIDATION_DUPLICATE':e instanceof SyntaxError||e?.message==='model output is not JSON'?'WORKSHOP_VALIDATION_JSON':'WORKSHOP_VALIDATION_CONTRACT'):null;
   const code=validationCode??(stage==='admission'?(trace.length?(http?'WORKSHOP_PROVIDER_HTTP_'+http[1]+(http[1]==='400'&&last?.httpCategory?'_'+last.httpCategory:''):e?.message==='truncated_model_output'?'WORKSHOP_TRUNCATED':'WORKSHOP_INFERENCE_FAILED'):'WORKSHOP_NOT_ADMITTED'):'WORKSHOP_'+stage.toUpperCase());
   const detail=typeof e?.workshopDetail==='string'&&/^[a-z0-9_.]+$/.test(e.workshopDetail)?e.workshopDetail:validationCode==='WORKSHOP_VALIDATION_JSON'?'action.json':validationCode?'action.contract':null;
-  const outcome=code==='WORKSHOP_NOT_ADMITTED'?'admission-denied':validationCode?'task-validation':code==='WORKSHOP_TRUNCATED'?'truncated':stage==='admission'?'provider-inference':'runtime-'+stage;
+  const integrity=['WORKSHOP_STATE_VERSION_MISMATCH','WORKSHOP_CHECKPOINT_VERSION_MISMATCH','WORKSHOP_CHECKPOINT_CONFLICT','WORKSHOP_MISSION_CONFLICT'].includes(e?.message);
+  if(integrity)await env.DB.prepare('INSERT OR IGNORE INTO autonomous_release_guard(profile,reason,at) VALUES(?1,?2,?3)').bind(WORKSHOP_ROUTE_POLICY,e.message,at).run().catch(()=>{});
+  const outcome=integrity?'integrity-blocked':code==='WORKSHOP_NOT_ADMITTED'?'admission-denied':validationCode?'task-validation':code==='WORKSHOP_TRUNCATED'?'truncated':stage==='admission'?'provider-inference':'runtime-'+stage;
   if(code==='WORKSHOP_NOT_ADMITTED'&&!diagnostics.admission.length)diagnostics.admission.push({decision:'skipped',reason:'no-eligible-route'});
-  await finishRun(env,run,code==='WORKSHOP_NOT_ADMITTED'?'skipped':'failed',{error:code,provider:last?.provider,model:last?.model,requests:trace.length,receipt:{taskProfile,receipt:{outcome,lane,versionBefore,versionAfter,validationDetail:detail,admission:diagnostics.admission.slice(0,180),attempt:last??null}}});
+  await finishRun(env,run,code==='WORKSHOP_NOT_ADMITTED'?'skipped':'failed',{error:code,provider:last?.provider,model:last?.model,requests:trace.length,receipt:{taskProfile,receipt:{outcome,...(integrity?{reason:e.message}:{}),lane,versionBefore,versionAfter,validationDetail:detail,admission:diagnostics.admission.slice(0,180),attempt:last??null}}});
  }
 }
