@@ -101,6 +101,7 @@ test('valid mathematical predictions and safe lengthy notes do not reject measur
  const sel=selectWorkshopLane(state,'sankalak');
  const action={action:'experiment',slug:'math-test',hypothesis:'A causal relay changes remote output.',prediction:'Contrast >= 0.15',spec:relay,memory:'A safe scientific note. '.repeat(12)};
  const accepted=validateDecision(action,sel.state,'sankalak');
+ assert.ok(accepted.action==='experiment');
  assert.equal(accepted.prediction,'Contrast ≥ 0.15');
  assert.ok(accepted.memory.length<=220);
  assert.throws(()=>validateDecision({...action,memory:'A safe note. '.repeat(25)+'<script>alert(1)</script>'},sel.state,'sankalak'));
