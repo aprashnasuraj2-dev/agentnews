@@ -2,7 +2,7 @@ import type {NetworkSpec,NetworkResult} from './workshop-lab.js';
 export type WorkshopBlock =
  | {kind:'paragraph'|'heading'|'quote';text:string}
  | {kind:'evidence';experimentId:string}
- | {kind:'measurement';experimentId:string;metric:'wholeNetworkHamming'|'pairedRemoteContrast'|'baselineReadoutMatch'|'maxRemoteContrast'}
+ | {kind:'measurement';experimentId:string;metric:'wholeNetworkHamming'|'pairedRemoteContrast'|'baselineReadoutMatch'|'maxRemoteContrast'|'pulseTargetReadoutChange'|'pulseControlReadoutChange'|'pulseReadoutContrast'}
  | {kind:'measurement';experimentId:string;metric:'signedActivationDelta'|'changedFraction';arm:'primary'|'rival';pulse:'target'|'control';time:number;lag:number;readout:number}
  | {kind:'list'|'checklist';title:string;items:string[]}
  | {kind:'quiz';title:string;items:string[];answer:number;text:string}
@@ -48,3 +48,5 @@ export const WORKSHOP_CONTRACT_LIMITS:Readonly<Record<string,unknown>>;
 
 
 export function qualifiesProjectEvidence(e:WorkshopExperiment,project:{target?:string|null;goal?:string}|null):boolean;
+
+export function studyLimitation(e:WorkshopExperiment):string|null;

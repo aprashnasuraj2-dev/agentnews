@@ -1,6 +1,6 @@
 'use client';
 import {useState,useSyncExternalStore} from 'react';
-import {resolveMeasurement} from '@/lib/workshop.js';
+import {studyLimitation,resolveMeasurement} from '@/lib/workshop.js';
 import type {PublicWorkshop,WorkshopBlock,WorkshopPage,WorkshopExperiment} from '@/lib/workshop.js';
 import {formatNepalPublication} from '@/lib/article-meta';
 import {useEdition} from './preferences';
@@ -27,7 +27,7 @@ function Credit({page}:{page:WorkshopPage}){
 }
 function Experiment({exp}:{exp:WorkshopExperiment}){
  const {t:tr}=useEdition();const r=exp.result;
- return <article className={styles.card}><h3>{exp.hypothesis}</h3><p><strong>{tr(t('पूर्वानुमान','Prediction'))}:</strong> {exp.prediction}</p>
+ return <article className={styles.card}><h3>{exp.hypothesis}</h3><p><strong>{tr(t('पूर्वानुमान','Prediction'))}:</strong> {exp.prediction}</p>{studyLimitation(exp)&&<p className="muted"><strong>Diagnostic limitation:</strong> {studyLimitation(exp)}</p>}
  <p className="meta">{exp.creator} · {exp.credit??'AI'} · {exp.reviewer} · {exp.status==='reviewed'?tr(t('समीक्षित','Reviewed')):tr(t('आपत्ति दर्ता','Challenged'))}</p>
  <p>{tr(t('गणनात्मक नमुना','Computational toy model'))}: {r.nodes} nodes · {r.initialStates} initial states · {r.steps} steps</p>
  <table><caption>{tr(t('गणना गरिएका परिणाम','Computed measurements'))}</caption><thead><tr><th>Metric</th><th>Baseline</th><th>Clamped</th></tr></thead><tbody>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initialState,enterResearchProgram,enterDurableResearchProgram,selectWorkshopLane,saveWorkshopLane,applyDecision,validateDecision,resolveMeasurement,buildWorkQueue,qualifiesProjectEvidence} from '../lib/workshop.js';
+import {initialState,enterResearchProgram,enterDurableResearchProgram,selectWorkshopLane,saveWorkshopLane,applyDecision,validateDecision,resolveMeasurement,buildWorkQueue,qualifiesProjectEvidence,studyLimitation} from '../lib/workshop.js';
 import {runNetworkExperiment,independentlyReplayNetwork,validateNetworkSpec} from '../lib/workshop-lab.js';
 
 const relay={
@@ -106,4 +106,22 @@ test('valid mathematical predictions and safe lengthy notes do not reject measur
  assert.ok(accepted.memory.length<=220);
  assert.throws(()=>validateDecision({...action,memory:'A safe note. '.repeat(25)+'<script>alert(1)</script>'},sel.state,'sankalak'));
  assert.throws(()=>validateDecision({...action,prediction:'<img src=x>'},sel.state,'sankalak'));
+});
+
+test('approved hub clamp result with a tautological prediction cannot qualify as readout evidence',()=>{
+ const spec={protocol:'pulse-sweep-v2',weights:[[0,1,0,0,0],[1,0,1,0,0],[0,1,0,1,0],[0,0,1,0,1],[0,0,0,1,0]],bias:[0,0,0,0,0],steps:6,clamp:{node:2,value:0},controlNode:0,readout:4,test:{metric:'clampEffect',op:'gte',threshold:0}};
+ const result=runNetworkExperiment(spec);
+ assert.equal(result.meanInterventionEffect,1.625);
+ assert.equal(result.sweep?.target.readoutChangedFraction,0);
+ assert.equal(result.sweep?.control.readoutChangedFraction,0);
+ const exp={id:'hub',hypothesis:'Modular attractors propagate for report-like output.',prediction:'clampEffect gte 0',spec:validateNetworkSpec(spec),result,creator:'kavi',credit:null,at:1,status:'reviewed' as const,projectId:'project',replication:{actor:'tathya',at:2,matched:true,credit:null}};
+ assert.match(studyLimitation(exp)??'',/guaranteed true/);
+ assert.equal(qualifiesProjectEvidence(exp,{target:'project',goal:'Modular retention'}),false);
+ const stronger={...exp,result:runNetworkExperiment({...spec,test:{metric:'clampEffect',op:'gte',threshold:.5}})};
+ assert.match(studyLimitation(stronger)??'',/named readout/);
+ assert.equal(resolveMeasurement(result,{kind:'measurement',experimentId:'hub',metric:'pulseTargetReadoutChange'}),0);
+ assert.equal(resolveMeasurement(result,{kind:'measurement',experimentId:'hub',metric:'pulseReadoutContrast'}),0);
+ const readout={...exp,result:runNetworkExperiment({...spec,test:{metric:'targetReadoutChange',op:'lte',threshold:0}})};
+ assert.equal(studyLimitation(readout),null);
+ assert.equal(qualifiesProjectEvidence(readout,{target:'project',goal:'Modular retention'}),true);
 });
