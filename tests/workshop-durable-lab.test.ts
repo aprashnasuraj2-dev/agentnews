@@ -84,3 +84,25 @@ test('unmatched paired baseline is untestable, retained as measured diagnostic b
  const unrelated={...s.experiments![1],projectId:'another-project'};
  assert.equal(qualifiesProjectEvidence(unrelated,s.lanes![0]),false);
 });
+
+
+test('compact relay edges compile canonically and cannot evade the causal path guard',()=>{
+ const toEdges=(w:number[][])=>w.flatMap((row,to)=>row.flatMap((weight,from)=>weight?[[from,to,weight]]:[]));
+ const {weights,rivalWeights,...rest}=relay;
+ const compact={...rest,nodeCount:5,edges:toEdges(weights),rivalEdges:toEdges(rivalWeights)};
+ assert.deepEqual(validateNetworkSpec(compact),validateNetworkSpec(relay));
+ assert.deepEqual(runNetworkExperiment(compact),runNetworkExperiment(relay));
+ assert.throws(()=>validateNetworkSpec({...compact,rivalEdges:compact.edges}),/WORKSHOP_EXPERIMENT_CONTRACT/);
+ assert.throws(()=>validateNetworkSpec({...compact,edges:[...compact.edges,compact.edges[0]]}),/WORKSHOP_EXPERIMENT_CONTRACT/);
+ assert.throws(()=>validateNetworkSpec({...compact,weights}),/WORKSHOP_EXPERIMENT_CONTRACT/);
+});
+test('valid mathematical predictions and safe lengthy notes do not reject measured designs',()=>{
+ const state=enterDurableResearchProgram(enterResearchProgram(initialState()));
+ const sel=selectWorkshopLane(state,'sankalak');
+ const action={action:'experiment',slug:'math-test',hypothesis:'A causal relay changes remote output.',prediction:'Contrast >= 0.15',spec:relay,memory:'A safe scientific note. '.repeat(12)};
+ const accepted=validateDecision(action,sel.state,'sankalak');
+ assert.equal(accepted.prediction,'Contrast ≥ 0.15');
+ assert.ok(accepted.memory.length<=220);
+ assert.throws(()=>validateDecision({...action,memory:'A safe note. '.repeat(25)+'<script>alert(1)</script>'},sel.state,'sankalak'));
+ assert.throws(()=>validateDecision({...action,prediction:'<img src=x>'},sel.state,'sankalak'));
+});
