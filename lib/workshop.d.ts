@@ -1,3 +1,4 @@
+import type {CollectivePublic} from './collective.js';
 import type {NetworkSpec,NetworkResult} from './workshop-lab.js';
 export type WorkshopBlock =
  | {kind:'paragraph'|'heading'|'quote';text:string}
@@ -11,7 +12,7 @@ export type WorkshopDraft={title:string;summary:string;language:string;blocks:Wo
 export type WorkshopPage=WorkshopDraft&{evidence?:WorkshopExperiment[];mode?:'research'|'creative';id:string;created_at:number;updated_at:number;creator:string;reviewer:string;credit:string|null};
 export type WorkshopHome={title:string;intro:string;language:string;layout:'grid'|'list';featured:string[];archive:'compact'|'open'};
 export type WorkshopExperiment={id:string;hypothesis:string;prediction:string;spec:NetworkSpec;result:NetworkResult;creator:string;credit:string|null;at:number;status:'measured'|'reviewed'|'challenged';reviewer?:string;review?:string;reviewedAt?:number;lane?:number|null;projectId?:string|null;replication?:{actor:string;at:number;matched:boolean;credit:string|null;method?:'same-engine-replay'|'vector-state-update'}};
-export type PublicWorkshop={projects?:{lane:number;phase:string;goal:string|null;planner:string|null;next?:string;checkpoint?:number}[];experiments?:WorkshopExperiment[];mission?:string;enabled:boolean;version:number;home:WorkshopHome;phase:string;pages:WorkshopPage[];last_actor:string|null;last_at:number|null};
+export type PublicWorkshop={collective?:CollectivePublic;projects?:{lane:number;phase:string;goal:string|null;planner:string|null;next?:string;checkpoint?:number}[];experiments?:WorkshopExperiment[];mission?:string;enabled:boolean;version:number;home:WorkshopHome;phase:string;pages:WorkshopPage[];last_actor:string|null;last_at:number|null};
 export type ProjectKind='create'|'revise'|'retire'|'restore'|'site';
 export type WorkshopActive={action:ProjectKind;target:string|null;goal:string;phase:'draft'|'review';planner:string;writer:string|null;candidate:WorkshopDraft|WorkshopHome|null;feedback:string|null;mode?:'research'|'creative';authors?:string[];credit?:string|null};
 export type WorkshopState={program?:string;workflowProgram?:string;workQueue?:WorkTask[];taskFocus?:{kind:string;id:string;target?:string;lane:number|null};lanes?:(WorkshopActive|null)[];experiments?:WorkshopExperiment[];mission?:string;version:number;active:WorkshopActive|null;pages:(WorkshopPage&{retired:boolean})[];home:WorkshopHome;memory:{actor:string;note:string;at:number;kind?:string;lane?:number|null;taskId?:string|null}[]};

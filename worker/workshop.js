@@ -7,7 +7,7 @@ import {WORKSHOP_ROUTE_POLICY} from './workshop-policy.js';
 
 const STOPPED_JOBS=new Set(['morning_thought','morning_release','news_editorial_pilot','research_pilot_step','release_probe','durable_work','accountability','forgotten_check','tick','ingest','corroborate_hourly','analyze','poem','poem_preview','abstract_article','publish_abstract','satire','editorial_probe','research_probe']);
 export const legacyJobPaused=(env,job)=>env.AUTONOMOUS_WORKSHOP==='true'&&STOPPED_JOBS.has(job?.type);
-async function init(env){
+export async function init(env){
  await env.DB.batch([
   env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_workshop_state (id TEXT PRIMARY KEY, version INTEGER NOT NULL, payload TEXT NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS autonomous_research_ledger (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, payload TEXT NOT NULL)"),
@@ -20,8 +20,7 @@ async function init(env){
 }
 // Durable rollback point, including prior state and research ledger. Only old
 // workshop-specific heuristic contract cooldowns are removed.
-async function prepareRecovery(env,row,at){
- const profile=WORKSHOP_ROUTE_POLICY;
+export async function prepareRecovery(env,row,at,profile=WORKSHOP_ROUTE_POLICY){
  if(await env.DB.prepare("SELECT profile FROM autonomous_recovery_snapshots WHERE profile=?1").bind(profile).first())return;
  const cooldowns=(await env.DB.prepare("SELECT platform,model_id,expires_at_ms,source,reason,hit_count,set_at_ms FROM provider_cooldowns WHERE source='heuristic' AND reason IN ('editorial:WORKSHOP_CONTRACT','editorial:WORKSHOP_EXPERIMENT_CONTRACT','editorial:WORKSHOP_DUPLICATE_EXPERIMENT')").all()).results;
  const result=await env.DB.batch([

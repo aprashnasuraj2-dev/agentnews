@@ -1,7 +1,7 @@
 // Workshop-only route recovery. The persisted run ledger is the circuit-breaker
 // state; the normal free-tier governor remains authoritative for every dispatch.
 const key=(provider,model)=>provider+'\n'+model;
-export const WORKSHOP_ROUTE_POLICY='research-lab-v8';
+export const WORKSHOP_ROUTE_POLICY='collective-v1';
 export const workshopQualityError=error=>/^WORKSHOP_(VALIDATION_|TRUNCATED$)/.test(error||'');
 export function workshopRouteHistory(rows,now){
  const states=new Map();
@@ -64,6 +64,8 @@ export function workshopTokenBudget(route,base,rows,now,profile=null){
  // Keep the adaptive ceiling for six hours even after a success; otherwise the
  // route would bounce back to the original inadequate budget every other turn.
  // Reserve the full allowance using the existing token governor.
+ // Collective steps are structurally bounded and do not inflate the output budget on repeated truncation.
+ if(profile?.startsWith('collective:'))return Math.min(700,base);
  return truncations?Math.min(1400,Math.max(base,truncations>=2?1400:1000)):base;
 }
 export function workshopHttpCategory(raw){

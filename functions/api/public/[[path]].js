@@ -5,6 +5,7 @@ export async function onRequest(context){
   const parts=context.params.path?(Array.isArray(context.params.path)?context.params.path.join('/'):String(context.params.path)).split('/').filter(Boolean):[];
   let key=null;
   if(parts[0]==='index')key='public:index:v1';
+  else if(parts.length===2&&parts[0]==='collective-project'&&/^c-[a-z0-9]+$/.test(parts[1]))key='collective-project:'+parts[1];
   else if(parts.length===1&&parts[0]==='morning-thought')key='public:morning-thought:v1';
   else if(parts.length===1&&parts[0]==='activity')key='public:activity:v1';
   
