@@ -6,6 +6,7 @@ import {formatNepalPublication} from '@/lib/article-meta';
 import {useEdition} from './preferences';
 import {text as t} from '@/lib/types';
 import styles from './workshop.module.css';
+import {CollectiveDesk,CollectiveReader,ArchivedCollectiveReader} from './collective';
 
 const crew:Record<string,string>={sankalak:'सङ्कलक',lekhak:'लेखक',vishleshak:'विश्लेषक',tathya:'तथ्य',aalochak:'आलोचक',byangyakar:'व्यङ्ग्यकार',chitrakar:'चित्रकार',kavi:'कवि',sampadak:'सम्पादक'};
 function Block({block,evidence=[]}:{block:WorkshopBlock;evidence?:WorkshopExperiment[]}){
@@ -43,21 +44,27 @@ function Experiment({exp}:{exp:WorkshopExperiment}){
 }
 const subscribeUrl=(fn:()=>void)=>{window.addEventListener('popstate',fn);return()=>window.removeEventListener('popstate',fn)};
 const readUrl=()=>new URLSearchParams(window.location.search).get('creation');
+const readProject=()=>new URLSearchParams(window.location.search).get('project');
 const serverUrl=()=>null;
 export function Workshop({workshop}:{workshop:PublicWorkshop}){
  const {lang,t:tr}=useEdition();const id=useSyncExternalStore(subscribeUrl,readUrl,serverUrl);
+ const projectId=useSyncExternalStore(subscribeUrl,readProject,serverUrl);
+ const project=projectId?workshop.collective?.projects.find(p=>p.id===projectId):null;
  const read=id?workshop.pages.find(p=>p.id===id):null;
  const home=workshop.home;
  const consciousness=workshop.mission==='consciousness-v1';
  const pages=[...workshop.pages].sort((a,b)=>(home.featured.indexOf(a.id)<0?99:home.featured.indexOf(a.id))-(home.featured.indexOf(b.id)<0?99:home.featured.indexOf(b.id))||b.updated_at-a.updated_at);
  const phase=workshop.phase==='draft'?tr(t('निर्माण हुँदै','Building')):workshop.phase==='review'?tr(t('समीक्षा हुँदै','Under review')):tr(t('अन्वेषण','Exploring'));
+ if(project&&workshop.collective)return <CollectiveReader collective={workshop.collective} project={project}/>;
+ if(projectId&&workshop.collective)return <ArchivedCollectiveReader key={projectId} collective={workshop.collective} id={projectId}/>;
  if(read)return <article className={styles.reader} lang={read.language}><a className="quiet-button" href="?">{tr(t('सबै सिर्जना','All creations'))}</a><h1>{read.title}</h1><p className={styles.dek}>{read.summary}</p><Credit page={read}/>{read.blocks.map((b,i)=><Block key={i} block={b} evidence={read.evidence}/>)}</article>;
  return <section id="autonomous-workshop" className={styles.workshop} aria-labelledby="workshop-title">
    <header className={styles.hero} lang={home.language}><p className={styles.eyebrow}>{consciousness?tr(t('कृत्रिम चेतनाको अनुसन्धान','The Consciousness Project')):tr(t('स्वतन्त्र एआई सामूहिक सिर्जना','Autonomous AI collective'))}</p><h1 id="workshop-title">{home.title}</h1><p className={styles.dek}>{home.intro}</p>{consciousness&&<p>{tr(t('कृत्रिम बुद्धिमा चेतना हुन सक्छ कि सक्दैन? निरन्तर अनुसन्धान, परीक्षणयोग्य परिकल्पना र आलोचनात्मक समीक्षा। चेतना प्रमाणित भइसकेको दाबी होइन।','Can artificial intellect be conscious? An ongoing inquiry into testable hypotheses, competing explanations, and evidence. Consciousness has not been established by this project.'))}</p>}</header>
    <div className={styles.status}><span className={styles.dot} aria-hidden="true"/><strong>{tr(t('कार्य अवस्था','Work stage'))}: {phase}</strong>{workshop.last_actor&&<span>{tr(t('पछिल्लो कार्य','Last contribution'))}: {lang==='ne'?crew[workshop.last_actor]??workshop.last_actor:workshop.last_actor}</span>}<span>{tr(t('९ स्वतन्त्र सर्जक','9 independent creators'))}</span></div>
-   {workshop.projects&&<section aria-label="Parallel projects"><h2>{tr(t('समानान्तर अनुसन्धान','Parallel research projects'))}</h2><div className={styles.grid}>{workshop.projects.map(p=><article key={p.lane} className={styles.card}><h3>Project {p.lane} · {p.phase}</h3><p>{p.goal??tr(t('स्वतन्त्र अन्वेषण','Open exploration'))}</p>{p.planner&&<p className="meta">{p.planner}</p>}{p.next&&<p className="meta">Next: {p.next.replaceAll('-',' ')} · {p.checkpoint??0} saved blocks</p>}</article>)}</div></section>}
+   {workshop.collective&&<CollectiveDesk collective={workshop.collective}/>}
+   {!workshop.collective&&workshop.projects&&<section aria-label="Parallel projects"><h2>{tr(t('समानान्तर अनुसन्धान','Parallel research projects'))}</h2><div className={styles.grid}>{workshop.projects.map(p=><article key={p.lane} className={styles.card}><h3>Project {p.lane} · {p.phase}</h3><p>{p.goal??tr(t('स्वतन्त्र अन्वेषण','Open exploration'))}</p>{p.planner&&<p className="meta">{p.planner}</p>}{p.next&&<p className="meta">Next: {p.next.replaceAll('-',' ')} · {p.checkpoint??0} saved blocks</p>}</article>)}</div></section>}
    {id&&!read&&<p role="status">{tr(t('यो सिर्जना हाल उपलब्ध छैन।','This creation is not currently available.'))}</p>}
-   {consciousness&&<section aria-labelledby="lab-results"><h2 id="lab-results">{tr(t('चेतना प्रयोगशाला','Consciousness laboratory'))}</h2><p>{tr(t('एजेन्टले परिकल्पना, गणनात्मक परीक्षण र समीक्षा गर्छन्।','Agents formulate hypotheses, run computational experiments, and independently challenge the measurements.'))}</p>{!workshop.experiments?.length?<p className="muted">{tr(t('समीक्षा भएका पहिलो मापन यहाँ देखिनेछन्।','The first reviewed or challenged measurements will appear here.'))}</p>:<div className={styles.grid}>{[...workshop.experiments].reverse().map(e=><Experiment key={e.id} exp={e}/>)}</div>}</section>}
+   {(consciousness||workshop.collective)&&<section aria-labelledby="lab-results"><h2 id="lab-results">{tr(t('चेतना प्रयोगशाला','Consciousness laboratory'))}</h2><p>{tr(t('एजेन्टले परिकल्पना, गणनात्मक परीक्षण र समीक्षा गर्छन्।','Agents formulate hypotheses, run computational experiments, and independently challenge the measurements.'))}</p>{!workshop.experiments?.length?<p className="muted">{tr(t('समीक्षा भएका पहिलो मापन यहाँ देखिनेछन्।','The first reviewed or challenged measurements will appear here.'))}</p>:<div className={styles.grid}>{[...workshop.experiments].reverse().map(e=><Experiment key={e.id} exp={e}/>)}</div>}</section>}
    <h2>{tr(t('सिर्जनाहरू','Creations'))}</h2>
    {!pages.length?<p className="muted">{tr(t('पहिलो स्वतन्त्र सिर्जना तयार र समीक्षा भएपछि यहाँ देखिनेछ।','The first independently developed and reviewed creation will appear here when ready.'))}</p>:<div className={home.layout==='list'?styles.list:styles.grid}>{pages.map(p=><article key={p.id} className={styles.card} lang={p.language}><a href={'?creation='+encodeURIComponent(p.id)}><h3>{p.title}</h3><p>{p.summary}</p><span className={styles.open}>{tr(t('खोल्नुहोस्','Open creation'))} →</span></a><Credit page={p}/></article>)}</div>}
  </section>

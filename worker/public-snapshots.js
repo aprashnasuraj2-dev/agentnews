@@ -52,6 +52,11 @@ export async function publishIndexSnapshot(env,announce=true){
   await put(env,INDEX_KEY,payload,'/api/public/index');if(announce)await publishManifest(env,{index_version:version});return payload;
 }
 // Patch the shared cached index; no reader polling or Pages build per creation.
+export async function publishCollectiveProjectSnapshot(env,project){
+ if(!env.PUBLIC_CACHE||!project?.id)return;const key="collective-project:"+project.id,old=await env.PUBLIC_CACHE.get(key,"json");
+ if(old?.project?.updatedAt===project.updatedAt&&old?.project?.phase===project.phase)return;
+ await put(env,key,{ok:true,schema:"collective-project/v1",project},"/api/public/collective-project/"+project.id);
+}
 export async function publishWorkshopSnapshot(env,workshop){
  if(!env.PUBLIC_CACHE)return;
  const key=await env.PUBLIC_CACHE.get(WORKSHOP_KEY,'json'),index=await env.PUBLIC_CACHE.get(INDEX_KEY,'json');
